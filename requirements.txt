@@ -3,5 +3,5 @@ django-environ>=0.14.0,<0.15
 psycopg[binary]>=3.3.10,<4
 gunicorn>=27.0.1,<28
 google-auth>=2.63.7,<3
-requests>=2.31,<3
+requests>=2.34.2,<3
 Pillow>=13.0,<14
