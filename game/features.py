@@ -166,6 +166,10 @@ class GameFeature:
         """Which teams hold which route points (game/holdings.py) may have changed
         in `game`: a claim or an unclaim went through. Runs after it committed."""
 
+    def run_due(self) -> None:
+        """Do what is due by now in every game, e.g. drops whose time has come. The scheduler
+        (the `run_due_work` command) calls it every few seconds."""
+
     def claims_checked(self, game) -> None:
         """The helpdesk checked claims in `game` (game/holdings.py `unchecked`): it marked
         a flagged claim fine, settled or turned down pending coins, or settled a shortfall

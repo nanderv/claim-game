@@ -2,7 +2,7 @@
 from django import forms
 from django.urls import reverse
 
-from challenges import google_sheets
+from challenges import google_sheets, time_limits
 from challenges.forms import ChallengeSettingsForm
 from challenges.models import (
     Challenge,
@@ -70,6 +70,9 @@ class ChallengesFeature(GameFeature):
             "challenges_left": challenges_left(game) if role.is_helpdesk else 0,
             # Helpdesk: how many "Drop challenges" offers while none dropped yet.
             "challenge_start_count": settings.start_count if role.is_helpdesk else 0,
+            # Helpdesk: when the challenges that ran out of time can drop again (challenges/play.py `_shuffle`).
+            "challenge_reshuffle_percent": settings.reshuffle_percent if role.is_helpdesk else None,
+            "challenges_dealt": settings.dealt if role.is_helpdesk else 0,
             # Whether a team may retry a challenge it failed: what the reject dialog starts from.
             "challenge_retry_failed": settings.retry_failed,
             # Whether teams report challenges they did (challenges/reports.py), and the reports
@@ -109,7 +112,8 @@ class ChallengesFeature(GameFeature):
         Challenge.objects.bulk_create(
             Challenge(game=game, code=c.code, name=c.name, type=c.type, description=c.description,
                       latitude=c.latitude, longitude=c.longitude, reward=c.reward,
-                      reward_text=c.reward_text, auto_approve=c.auto_approve)
+                      reward_text=c.reward_text, auto_approve=c.auto_approve,
+                      time_limit=c.time_limit)
             for c in Challenge.objects.filter(game=source).order_by("id")
         )
 
@@ -135,4 +139,9 @@ class ChallengesFeature(GameFeature):
         ChallengeReport.objects.filter(game=game).delete()
         ChallengeAttempt.objects.filter(challenge__game=game).delete()
         ChallengeCompletion.objects.filter(challenge__game=game).delete()
-        Challenge.objects.filter(game=game).update(dropped_at=None, closed_at=None, failures=0)
+        Challenge.objects.filter(game=game).update(
+            dropped_at=None, closed_at=None, failures=0, expires_at=None, time_left_seconds=None, timed_out=False)
+        ChallengeSettings.objects.filter(game=game).update(dealt=0)
+
+    def run_due(self):
+        time_limits.run_due()

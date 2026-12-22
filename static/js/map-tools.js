@@ -331,6 +331,8 @@ class MapTools {
         const details = textElement("p", `${reward ? `Reward: ${reward}` : "No reward set"} · ${this.challengeStatus(challenge)}`);
         details.className = "opacity-70";
         item.append(title, details);
+        const clock = challenge.status === "open" ? challengeClock(challenge) : null;
+        if (clock) item.append(clock);
         // One team at a time (challenges/attempts.py): who is trying it now.
         const trying = challenge.status === "open" ? this.layer.attemptNote(challenge.id) : null;
         if (trying) item.append(textElement("p", trying));
@@ -373,7 +375,7 @@ class MapTools {
         return element;
     }
 
-    /** "Open", "Open · done by Red, Blue" (several teams per challenge), "Won by Red" or "Closed …". */
+    /** "Open", "Open · done by Red, Blue" (several teams per challenge), "Won by Red", "Closed …" or "Time ran out". */
     challengeStatus(challenge) {
         const names = (challenge.teams ?? []).map((id) => {
             const team = this.layer.teams.get(id);
@@ -383,7 +385,7 @@ class MapTools {
         if (challenge.status === "open") return names.length ? `Open · done by ${names.join(", ")}` : "Open";
         if (challenge.status === "closed") {
             const done = names.length ? ` · done by ${names.join(", ")}` : "";
-            return `Closed: no longer handed in${done}`;
+            return `${challenge.timed_out ? "Time ran out" : "Closed: no longer handed in"}${done}`;
         }
         return names.length ? `Won by ${names.join(", ")}` : "Won";
     }

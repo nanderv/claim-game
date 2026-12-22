@@ -26,6 +26,10 @@ const CHALLENGE_STATUS_TEXT = {
     closed: "Closed by the helpdesk",
 };
 
+function challengeStatusText({status, timed_out: timedOut}) {
+    return status === "closed" && timedOut ? "Closed: its time ran out" : CHALLENGE_STATUS_TEXT[status] ?? "";
+}
+
 class ChallengeEditor {
     constructor(mapView, config) {
         this.map = mapView;
@@ -238,7 +242,7 @@ class ChallengeEditor {
             ? `set by the helpdesk${data.reward_text ? ` (${data.reward_text})` : ""}` : data.reward_formula;
         const kind = data.type === "variable" ? "Variable" : "";
         const details = textElement("p", `${kind ? `${kind} · ` : ""}${reward ? `Reward: ${reward}` : "No reward"}`
-            + ` · ${CHALLENGE_STATUS_TEXT[data.status] ?? ""}`);
+            + `${data.time_limit ? ` · ⏱ ${timeLimitText(data.time_limit)}` : ""} · ${challengeStatusText(data)}`);
         details.className = "opacity-70";
 
         const buttons = document.createElement("div");
@@ -282,7 +286,7 @@ class ChallengeEditor {
         marker.options.title = data.name;
         const actions = document.createElement("div");
         actions.className = "mt-2 flex flex-col gap-1";
-        const status = textElement("p", CHALLENGE_STATUS_TEXT[data.status] ?? "");
+        const status = textElement("p", challengeStatusText(data));
         status.className = "opacity-70";
         actions.append(status);
         if (this.config.canEdit) {
@@ -374,7 +378,7 @@ class ChallengeEditor {
     async edit(id, place = null, values = null) {
         this.map.leaflet.closePopup();
         const current = values ?? (id === null
-            ? {name: "", type: "standard", description: "", reward: [], reward_text: "", auto_approve: false}
+            ? {name: "", type: "standard", description: "", reward: [], reward_text: "", auto_approve: false, time_limit: null}
             : this.challenges.get(id).data);
         const type = editorSelect(this.config.types, current.type);
         const name = editorInput("text", current.name);
@@ -405,6 +409,16 @@ class ChallengeEditor {
         autoApproveHint.className = "block text-xs opacity-70";
         autoApproveText.append("Auto-approve nearby", autoApproveHint);
         autoApproveField.append(autoApprove, autoApproveText);
+        // It closes by itself this long after it dropped (challenges/time_limits.py).
+        const timeLimit = editorInput("number", current.time_limit ?? "");
+        timeLimit.min = "1";
+        timeLimit.max = String(this.config.maxTimeLimit);
+        timeLimit.step = "1";
+        timeLimit.placeholder = "No limit";
+        const timeLimitField = dialogField("Time limit (minutes)", timeLimit);
+        const timeLimitHint = textElement("p", "It closes by itself this long after it dropped. Empty: no limit.");
+        timeLimitHint.className = "text-xs opacity-70";
+        timeLimitField.append(timeLimitHint);
         const error = textElement("p", "");
         error.className = "text-error text-sm hidden";
         const descriptionField = document.createElement("label");
@@ -429,7 +443,8 @@ class ChallengeEditor {
         };
         type.addEventListener("change", showType);
         showType();
-        const body = [dialogField("Name", name), typeField, descriptionField, formulaField, noteField, autoApproveField];
+        const body = [dialogField("Name", name), typeField, descriptionField, formulaField, noteField, timeLimitField,
+            autoApproveField];
         if (id === null && place === null) {
             const note = textElement("p", "No location: it goes on the list. Pin it to the map later with “Place on map”.");
             note.className = "text-sm opacity-70";
@@ -445,7 +460,11 @@ class ChallengeEditor {
                 {
                     label: "Save", primary: true, value: () => {
                         if (!name.value.trim()) return fail(error, "Give the challenge a name.");
+                        if (!timeLimit.checkValidity()) {
+                            return fail(error, "Give the time limit in whole minutes, up to a week, or leave it empty.");
+                        }
                         return {
+                            time_limit: timeLimit.value === "" ? null : Number(timeLimit.value),
                             name: name.value.trim(), type: type.value,
                             description: description.value.trim(),
                             reward: type.value === "variable" ? [] : reward.value(),
@@ -473,6 +492,7 @@ class ChallengeEditor {
             name: values.name, type: values.type, description: values.description,
             latitude: values.latitude ?? "", longitude: values.longitude ?? "",
             reward: JSON.stringify(values.reward ?? []), reward_text: values.reward_text,
+            time_limit: values.time_limit ?? "",
             ...(values.auto_approve ? {auto_approve: "on"} : {}),
         });
         const result = await this.post(url, body);

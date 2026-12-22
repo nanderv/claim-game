@@ -4,6 +4,7 @@ from django.db.models import Exists, F, OuterRef
 from django.urls import reverse
 from django.utils import timezone
 
+from bounties.drops import run_due_drops
 from bounties.forms import BountySettingsForm
 from bounties.models import Bounty, BountyClaim, BountyDrop, BountySettings
 from game import places
@@ -35,6 +36,9 @@ class BountiesFeature(GameFeature):
             Marker("bounty", b["id"], b["latitude"], b["longitude"], b["name"])
             for b in Bounty.open_in(game).values("id", "latitude", "longitude", "name")
         ]
+
+    def run_due(self):
+        run_due_drops()
 
     def played(self):
         return Exists(Bounty.objects.filter(game=OuterRef("pk")))

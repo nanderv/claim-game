@@ -12,12 +12,13 @@ ends when:
 - the helpdesk stops it (`stop`), with a reason for the team;
 - the team gets the challenge (an award, also one a report won as it came in),
   or the helpdesk rejects the team's report (challenges/play.py, challenges/reports.py);
-- the challenge closes, or another team gets it and nobody else can do it now.
+- the challenge closes (also when its time is up, challenges/time_limits.py: that is no failure), or another team gets it and nobody else can do it now.
 
 A team locked out of a challenge cannot start it again (`locked_out`), nor
 report it (challenges/reports.py): after giving up on it, without
 `ChallengeSettings.retry_failed`, or when the helpdesk rejected its report
-and chose to lock it out.
+and chose to lock it out. That ends when the challenge goes back among those that can drop
+(challenges/play.py `_shuffle`), which clears its attempts and reports.
 
 A team that reports a challenge without starting an attempt first starts one
 with its report, so the challenge stays its own while the report waits.
@@ -68,6 +69,7 @@ def locked_out(challenge: Challenge, team: Team) -> bool:
                                                      status=ChallengeReport.Status.REJECTED).exists()
 
 
+TIME_IS_UP = "Time ran out for this challenge: it can no longer be done."
 NO_RETRY = "Your team failed this challenge already: in this game a team does not get another try."
 
 
@@ -110,6 +112,8 @@ def start(game: Game, challenge_id, team: Team, user) -> GameAction:
             raise AttemptError("Your team already did this challenge.")
         if not challenge.is_open:
             raise AttemptError("This challenge is no longer open.")
+        if challenge.time_is_up():
+            raise AttemptError(TIME_IS_UP)
         if locked_out(challenge, team):
             raise AttemptError(NO_RETRY)
         attempt = going(challenge)

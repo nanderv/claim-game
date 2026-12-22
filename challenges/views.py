@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST
 from challenges import attempts, google_sheets, play, reports, sheets
 from challenges.forms import ChallengeForm
 from challenges.google_sheets import SheetsError
-from challenges.models import Challenge, ChallengeSettings
+from challenges.models import MAX_TIME_LIMIT, Challenge, ChallengeSettings
 from game import rewards
 from game.coins import AtCoinLimit
 from game.models import Game
@@ -34,7 +34,8 @@ from game.views import (
 def drop_challenges_now(request, game_id, role):
     """The helpdesk drops `count=<n>` challenges, picked at random
     from those that did not drop yet (challenges/play.py). Returns the
-    `challenge.spawn` event, with how many dropped and how many are left."""
+    `challenge.spawn` event, with how many dropped and how many are left, and every event in
+    `events` (a reshuffle comes before it)."""
     game, role = get_game_and_role(request, game_id, role)
     if not role.is_helpdesk:
         return error_response("Only the helpdesk can drop challenges.", 403)
@@ -44,8 +45,9 @@ def drop_challenges_now(request, game_id, role):
         return error_response("Give a whole number of challenges.", 400)
     if count < 1:
         return error_response("Drop at least one challenge.", 400)
-    dropped, action = play.drop_challenges(game, count, request.user)
-    return JsonResponse({**game_action_to_dict(action), "dropped": len(dropped),
+    dropped, events = play.drop_events(game, count, request.user)
+    return JsonResponse({**game_action_to_dict(events[-1]), "dropped": len(dropped),
+                         "events": [game_action_to_dict(event) for event in events],
                          "challenges_left": play.challenges_left(game)})
 
 
@@ -260,7 +262,7 @@ def challenge_dict(challenge: Challenge) -> dict:
     return {**challenge.to_dict(), "status": challenge.status, "reward": challenge.reward,
             "reward_formula": rewards.text(challenge.reward, challenge.game),
             # As set, also where it does nothing yet (no location, or a variable reward).
-            "auto_approve": challenge.auto_approve}
+            "auto_approve": challenge.auto_approve, "timed_out": challenge.timed_out}
 
 
 @setup_required
@@ -286,6 +288,7 @@ def challenges_edit(request, game_id):
             "types": [{"value": value, "label": label} for value, label in Challenge.Type.choices],
             # What the reward builder offers (static/js/reward-builder.js).
             "rewards": rewards.builder_config(game),
+            "maxTimeLimit": MAX_TIME_LIMIT,
             # How near a team must be for an auto-approve challenge (challenges/reports.py).
             "autoApproveDistance": ChallengeSettings.of(game).auto_approve_distance_m,
         },

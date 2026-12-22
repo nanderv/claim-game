@@ -1,6 +1,7 @@
 """Challenges synced with a Google Sheet (challenges/sheets.py), against an in-memory sheet."""
 import re
 import threading
+from datetime import timedelta
 from unittest import mock
 
 from django.contrib.auth.models import Group, Permission, User
@@ -25,7 +26,8 @@ from game.testing import set_feature_settings
 from maps.models import Map, Zone
 
 URL = "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit#gid=7"
-HEADER = ["id", "name", "type", "description", "latitude", "longitude", "reward", "reward_text", "auto_approve"]
+HEADER = ["id", "name", "type", "description", "latitude", "longitude", "reward", "reward_text", "auto_approve",
+          "time_limit"]
 
 
 class FakeSheets:
@@ -124,8 +126,8 @@ class LinkTests(SheetTestBase):
         report = self.link()
         self.assertEqual(self.sheet.rows[0], HEADER)
         self.assertEqual(self.sheet.rows[1:], [
-            [self.statue.code, "Statue", "standard", "", 52.07, 4.31, "3 coins", "", False],
-            [self.song.code, "Song", "variable", "Sing", "", "", "", "a hint", False],
+            [self.statue.code, "Statue", "standard", "", 52.07, 4.31, "3 coins", "", False, ""],
+            [self.song.code, "Song", "variable", "Sing", "", "", "", "a hint", False, ""],
         ])
         self.assertEqual(report.exported, 2)
         self.game.refresh_from_db()
@@ -426,12 +428,12 @@ class SetupViewTests(SheetTestBase):
     def test_edits_go_to_the_sheet(self):
         self.link()
         self.client.post(f"{self.base}{self.statue.id}/", self.data(name="Big statue", latitude="", longitude=""))
-        self.assertEqual(self.sheet.rows[1], [self.statue.code, "Big statue", "standard", "", "", "", "3 coins", "", False])
+        self.assertEqual(self.sheet.rows[1], [self.statue.code, "Big statue", "standard", "", "", "", "3 coins", "", False, ""])
 
         new = self.client.post(f"{self.base}new", self.data(name="Fountain", type="variable")).json()["challenge"]
         new_code = Challenge.objects.get(id=new["id"]).code
         self.assertEqual(new_code, "3")
-        self.assertEqual(self.sheet.rows[-1], [new_code, "Fountain", "variable", "", 52.07, 4.31, "", "", False])
+        self.assertEqual(self.sheet.rows[-1], [new_code, "Fountain", "variable", "", 52.07, 4.31, "", "", False, ""])
 
         self.assertEqual(self.client.post(f"{self.base}{self.song.id}/delete").status_code, 200)
         self.assertEqual(self.sheet.column("id"), [self.statue.code, new_code])
@@ -587,3 +589,38 @@ class AutoApproveColumnTests(SheetTestBase):
         sheets.sync(self.game)
         self.statue.refresh_from_db()
         self.assertTrue(self.statue.auto_approve)
+
+
+class TimeLimitColumnTests(SheetTestBase):
+    """The sheet's optional time_limit column (challenges/sheets.py)."""
+
+    def limit_after_sync(self):
+        sheets.sync(self.game)
+        self.statue.refresh_from_db()
+        return self.statue.time_limit
+
+    def test_minutes_come_in_and_a_sheet_without_the_column_keeps_them(self):
+        self.link()
+        index = HEADER.index("time_limit")
+        self.sheet.rows[1][index] = 20
+        self.assertEqual(self.limit_after_sync(), 20)
+        self.sheet.rows[1][index] = ""
+        self.assertIsNone(self.limit_after_sync())
+        Challenge.objects.filter(id=self.statue.id).update(time_limit=30)
+        self.sheet.rows = [row[:index] for row in self.sheet.rows]
+        self.assertEqual(self.limit_after_sync(), 30)
+
+    def test_a_bad_limit_skips_the_row(self):
+        self.link()
+        self.sheet.rows[1][HEADER.index("time_limit")] = "soon"
+        report = sheets.sync(self.game)
+        self.assertEqual(len(report.problems), 1)
+
+    def test_a_sync_moves_the_deadline_of_an_open_challenge(self):
+        deadline = timezone.now() + timedelta(minutes=5)
+        Challenge.objects.filter(id=self.statue.id).update(
+            time_limit=20, dropped_at=timezone.now(), expires_at=deadline)
+        self.link()
+        self.sheet.rows[1][HEADER.index("time_limit")] = 30
+        self.assertEqual(self.limit_after_sync(), 30)
+        self.assertEqual(self.statue.expires_at, deadline + timedelta(minutes=10))

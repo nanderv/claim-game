@@ -97,7 +97,7 @@ services:
         condition: service_completed_successfully
     command: python manage.py run_telegram_bot --idle-without-token
 
-  # Runs scheduled bounty drops (game.BountyDrop) when their time comes.
+  # Runs scheduled bounty drops and closes challenges whose time is up.
   drops:
     build:
       context: .
@@ -113,7 +113,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    command: python manage.py run_bounty_drops
+    command: python manage.py run_due_work
 
   eventer:
     build: ./eventer

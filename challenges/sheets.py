@@ -5,7 +5,7 @@ able to edit it (they share the sheet with its email). The tab the link points
 to (`#gid=…`, else the first tab) holds one challenge per row, under a header row
 naming the columns, in any order and case:
 
-    id | name | type | description | latitude | longitude | reward | reward_text | auto_approve
+    id | name | type | description | latitude | longitude | reward | reward_text | auto_approve | time_limit
 
 Only `name` is needed (also "location" or "title" for name, "lat" and
 "lng"/"lon" for the location, also with a decimal comma). `reward` is the
@@ -14,7 +14,8 @@ claim Den Haag Centraal", or just a number of coins; "coins", "reward_coins"
 and "formula" name it too, so a sheet from before formulas keeps working.
 `reward_text` (also "note") is what the helpdesk gives by hand.
 `auto_approve` is a checkbox, or yes/no; without the
-column a sync leaves it as it was.
+column a sync leaves it as it was. `time_limit` is a number of minutes, empty for none;
+without the column a sync leaves it too.
 A `big_zone` column (also "stadsdeel", "big_area" or "zone") is optional and is
 not read: the app fills it in with the `big_zone` of the map zone the challenge
 lies in (maps/geometry.py), empty for none or without a location. A sync leaves
@@ -56,6 +57,7 @@ from challenges.forms import ChallengeForm
 from challenges.google_sheets import SheetsError, column_letter, quote_tab
 from challenges.models import Challenge, ChallengeSettings
 from challenges.play import announce_change
+from challenges.time_limits import save_details
 from game import rewards
 from game.models import Game
 from maps.geometry import big_zone_at
@@ -63,7 +65,8 @@ from maps.models import Zone
 
 Mode = ChallengeSettings.SheetMode
 
-FIELDS = ("id", "name", "type", "description", "latitude", "longitude", "reward", "reward_text", "auto_approve")
+FIELDS = ("id", "name", "type", "description", "latitude", "longitude", "reward", "reward_text", "auto_approve",
+          "time_limit")
 # Columns the app fills in, when the sheet has them; they are not read.
 COMPUTED = ("big_zone",)
 ALIASES = {"location": "name", "title": "name", "stadsdeel": "big_zone", "big_area": "big_zone",
@@ -71,7 +74,7 @@ ALIASES = {"location": "name", "title": "name", "stadsdeel": "big_zone", "big_ar
            "rewards": "reward", "note": "reward_text",
            "lat": "latitude", "lng": "longitude", "lon": "longitude", "long": "longitude"}
 DEFAULTS = {"type": Challenge.Type.STANDARD, "description": "", "latitude": "", "longitude": "",
-            "reward": "", "reward_text": "", "auto_approve": "False"}
+            "reward": "", "reward_text": "", "auto_approve": "False", "time_limit": ""}
 # What a ticked `auto_approve` cell may say; anything else is not ticked.
 YES = {"true", "yes", "y", "x", "1", "on", "ja", "✓"}
 
@@ -180,6 +183,7 @@ class LinkedSheet:
             "longitude": "" if challenge.longitude is None else challenge.longitude,
             "reward": rewards.text(challenge.reward, challenge.game), "reward_text": challenge.reward_text,
             "auto_approve": challenge.auto_approve,
+            "time_limit": "" if challenge.time_limit is None else challenge.time_limit,
         }
         if "big_zone" in self.columns:
             values["big_zone"] = self.big_zone(challenge)
@@ -376,7 +380,7 @@ def sync(game: Game, export_missing: bool = False) -> SyncReport:
                 report.added += 1
             elif any(form.cleaned_data[name] != before[name] for name in FIELDS[1:]):
                 # Compared as saved, not as typed (e.g. "52,37" and 52.37 are the same).
-                form.save()
+                save_details(challenge)
                 announce_change(challenge)
                 report.changed += 1
             synced.append((number, challenge))
@@ -414,7 +418,7 @@ def save_challenge(form: ChallengeForm, game: Game, user=None) -> Challenge:
         if not challenge.code:
             # A new one: the next number, also past the ids typed in the sheet.
             challenge.code = Challenge.next_code(game.id, sheet.ids() if sheet else ())
-        challenge.save()
+        save_details(challenge)
         if sheet:
             sheet.save(challenge)
         announce_change(challenge, user)

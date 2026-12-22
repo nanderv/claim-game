@@ -403,6 +403,7 @@ class HelpdeskViewTests(ChallengeTestBase):
             self.assertEqual(set(listed[0]), {
                 "id", "code", "name", "type", "description", "latitude", "longitude", "reward_options", "reward_text", "pays_at_once",
                 "marker", "has_location", "status", "teams", "auto_approve", "attempt", "failures",
+                "time_limit", "expires_at", "time_left_seconds", "timed_out",
             })
             self.assertEqual((listed[0]["status"], listed[0]["teams"], listed[0]["has_location"]),
                              ("won", [self.red.id], True))

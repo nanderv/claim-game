@@ -30,9 +30,9 @@ class ChallengeReportInline(admin.TabularInline):
 @admin.register(Challenge)
 class ChallengeAdmin(admin.ModelAdmin):
     """Challenges are placed on the setup pages' map ("Edit challenges"); the helpdesk drops and awards them."""
-    list_display = ("name", "game", "pays", "reward_text", "dropped_at", "closed_at")
+    list_display = ("name", "game", "pays", "reward_text", "time_limit", "dropped_at", "closed_at")
     list_filter = ("game",)
-    readonly_fields = ("dropped_at", "closed_at")
+    readonly_fields = ("dropped_at", "closed_at", "expires_at", "time_left_seconds", "timed_out")
     inlines = (ChallengeCompletionInline, ChallengeReportInline)
 
     @admin.display(description="Reward")

@@ -164,6 +164,11 @@ class GameLayer {
         // The open challenges in full (description too), also those without a location: id -> data.
         // Those with a location are on the map as well (map.challenges).
         this.openChallenges = new Map();
+        this.timesUp = new Map(); // challenge id -> the deadline that passed, once drawn so
+        // Helpdesk: the share of the challenges that drops before those out of time can drop again
+        // (null: never), and how many dropped since they last did (challenges/play.py `_shuffle`).
+        this.challengeReshufflePercent = null;
+        this.challengesDealt = 0;
         this.droppingChallenges = false; // helpdesk: a "Drop challenges" request is in flight
         this.challengeTeamReports = false; // teams report challenges they did (challenges/reports.py)
         // When hand-ins pay (Game.RewardApproval): "automatic", "pending" (coins at once) or "helpdesk".
@@ -223,6 +228,32 @@ class GameLayer {
             this.renderMembers();
             this.renderPanel();
         }, CLOCK_TICK_MS);
+        // Challenges with a time limit count down (challenges/time_limits.py).
+        setInterval(() => {
+            tickChallengeClocks();
+            this.checkChallengeTimes();
+        }, 1000);
+    }
+
+    /** Redraw the challenges whose time was just up: teams can no longer start or report them. */
+    checkChallengeTimes() {
+        let changed = false;
+        for (const [id, {status, expires_at: expiresAt}] of this.challengeList) {
+            if (status !== "open" || !challengeTimeIsUp({expires_at: expiresAt})
+                || this.timesUp.get(id) === expiresAt) continue;
+            this.timesUp.set(id, expiresAt);
+            this.renderChallenge(id);
+            changed = true;
+        }
+        if (changed) this.onChange?.();
+    }
+
+    /** Put where a challenge's clock stands ({time_limit, expires_at, time_left_seconds}) in every copy of it. */
+    setChallengeClock(id, {time_limit, expires_at, time_left_seconds}) {
+        const clock = {time_limit, expires_at, time_left_seconds};
+        for (const data of [this.challengeList.get(id), this.openChallenges.get(id), this.map.challenges.get(id)?.data]) {
+            if (data) Object.assign(data, clock);
+        }
     }
 
     async loadState() {
@@ -277,6 +308,8 @@ class GameLayer {
         this.bountyDrops = state.bounty_drops ?? [];
         this.bountiesEnabled = state.bounties_enabled ?? false;
         this.challengesLeft = state.challenges_left ?? 0;
+        this.challengeReshufflePercent = state.challenge_reshuffle_percent ?? null;
+        this.challengesDealt = state.challenges_dealt ?? 0;
         this.challengeStartCount = state.challenge_start_count ?? 0;
         this.challengeRetryFailed = state.challenge_retry_failed ?? true;
         this.challengeTeamReports = state.challenge_team_reports ?? false;
@@ -530,14 +563,42 @@ class GameLayer {
                 const listed = this.challengeList.get(challenge.id);
                 if (listed?.status === "won") continue; // the award came in first
                 this.challengeList.set(challenge.id, {
-                    teams: [], ...listed, ...challenge, status: "open",
+                    teams: [], ...listed, ...challenge, status: "open", timed_out: false,
                     has_location: challenge.latitude != null && challenge.longitude != null,
                 });
                 this.map.addChallenge(challenge);
                 this.renderChallenge(challenge.id);
                 this.challengesLeft = Math.max(0, this.challengesLeft - 1);
+                this.challengesDealt += 1;
             }
             this.renderPanel();
+            this.onChange?.();
+            return;
+        }
+        if (event.event_type === "challenge.shuffle") {
+            // Challenges that ran out of time can drop again: they are secret again until they do.
+            // The same event can arrive twice (request result and stream): count only the first.
+            let returned = 0;
+            for (const id of content.challenges ?? []) {
+                const listed = this.challengeList.get(id);
+                if (listed?.status !== "closed" || !listed.timed_out) continue;
+                this.challengeList.delete(id);
+                returned += 1;
+            }
+            if (returned > 0) {
+                this.challengesLeft += returned;
+                this.challengesDealt = 0;
+            }
+            this.renderPanel();
+            this.onChange?.();
+            return;
+        }
+        if (event.event_type === "challenge.clock") {
+            // The clocks of challenges with a time limit started or stopped, with the game.
+            for (const clock of content.challenges ?? []) {
+                this.setChallengeClock(clock.id, clock);
+                this.renderChallenge(clock.id);
+            }
             this.onChange?.();
             return;
         }
@@ -640,8 +701,15 @@ class GameLayer {
             // Closed: teams can no longer hand it in, so it leaves the map. Reopened: back as it was.
             const listed = this.challengeList.get(content.challenge);
             if (!listed) return;
-            const status = event.event_type === "challenge.close" ? "closed" : content.status;
-            this.challengeList.set(content.challenge, {...listed, status});
+            const closed = event.event_type === "challenge.close";
+            const status = closed ? "closed" : content.status;
+            if (closed && content.expired && !this.isHelpdesk && this.myTeam != null
+                && this.challengeAttempt(content.challenge)?.team === this.myTeam
+                && ![...this.challengeReports.values()].some((r) => r.challenge === content.challenge)) {
+                showToast(`Time ran out for ${content.name}.`, {kind: "alert-warning", seconds: 10});
+            }
+            Object.assign(listed, {status, timed_out: closed && Boolean(content.expired)});
+            this.setChallengeClock(content.challenge, closed ? {time_limit: listed.time_limit} : content);
             if (status === "open") {
                 if (!this.openChallenges.has(content.challenge)) {
                     this.openChallenges.set(content.challenge, listed);
@@ -1557,19 +1625,41 @@ class GameLayer {
      * counts them there). Null when none is left to drop.
      */
     challengesSection() {
-        if (this.challengesLeft === 0) return null;
+        const returnable = this.returnableChallenges();
+        if (this.challengesLeft + returnable === 0) return null;
         const row = document.createElement("div");
         row.className = "flex items-center gap-2 mb-1";
         const text = textElement("span", `${this.challengesLeft} left to drop`);
         text.className = "flex-1";
+        if (this.challengeReshufflePercent) {
+            const until = this.dropsUntilReshuffle();
+            const hint = textElement("span", (until > 0 ? `Reshuffle after ${until} more` : "Reshuffle at the next drop")
+                + (returnable ? `: ${returnable} out of time can return` : ""));
+            hint.className = "block text-xs opacity-70";
+            text.append(hint);
+        }
         row.append(text, smallButton(this.droppingChallenges ? "Dropping…" : "Drop challenges",
             this.droppingChallenges ? null : () => this.dropChallenges(), "btn-primary btn-outline"));
         return row;
     }
 
+    /** Helpdesk: how many challenges a reshuffle would put back now (challenges/play.py `returnable_challenges`). */
+    returnableChallenges() {
+        if (!this.challengeReshufflePercent) return 0;
+        const reported = new Set([...this.challengeReports.values()].map((r) => r.challenge));
+        return [...this.challengeList.values()].filter((c) => c.status === "closed" && c.timed_out
+            && (c.teams ?? []).length === 0 && !reported.has(c.id)).length;
+    }
+
+    /** Helpdesk: how many more drop before the next drop reshuffles; 0: the next one does. */
+    dropsUntilReshuffle() {
+        const shoe = this.challengesDealt + this.challengesLeft;
+        return Math.max(0, Math.ceil(shoe * this.challengeReshufflePercent / 100) - this.challengesDealt);
+    }
+
     /** Helpdesk: ask how many challenges to drop, then drop that many, picked at random. */
     async dropChallenges() {
-        const left = this.challengesLeft;
+        const left = this.challengesLeft + this.returnableChallenges();
         const countInput = document.createElement("input");
         countInput.type = "number";
         countInput.min = "1";
@@ -1607,7 +1697,7 @@ class GameLayer {
         const result = await this.post(this.config.dropChallengesUrl, new URLSearchParams({count}));
         this.droppingChallenges = false;
         if (result) {
-            this.apply(result);
+            for (const event of result.events ?? [result]) this.apply(event);
             this.challengesLeft = result.challenges_left;
             if (result.dropped < count) {
                 showMessage(result.dropped === 0 ? "No challenges were left to drop."
@@ -1823,6 +1913,7 @@ class GameLayer {
         const name = this.challengeList.get(challengeId)?.name ?? "this challenge";
         const yes = await askConfirm(reopen
             ? "Teams can hand it in again, and it goes back on the map."
+                + (this.challengeList.get(challengeId)?.time_limit ? " It gets all of its time limit again." : "")
             : "Teams can no longer hand it in: it leaves the map and the list marks it closed. "
                 + "You can still add or remove awards, to put mistakes right, and reopen it.", {
             title: `${reopen ? "Reopen" : "Close"} ${name}?`, confirmLabel: reopen ? "Reopen" : "Close",
@@ -1914,6 +2005,7 @@ class GameLayer {
             .some((r) => r.challenge === challengeId && r.team === this.myTeam);
         if (waiting) return note("Your report of this challenge is waiting for the helpdesk.");
         if (this.challengeList.get(challengeId)?.status !== "open") return null;
+        if (challengeTimeIsUp(this.challengeList.get(challengeId))) return null;
         const busy = this.reportingChallenge.has(challengeId) || this.startingAttempt.has(challengeId);
         if (!busy && !this.isOpen()) return null;
         const wrapper = document.createElement("div");

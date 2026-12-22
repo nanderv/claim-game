@@ -36,7 +36,7 @@ one, the big zones that get one are picked at random. Within a big zone the
 landmarks are picked at random from those that did not become a bounty in
 this game yet.
 
-`run_due_drops` runs the drops whose time has come; the `run_bounty_drops`
+`run_due_drops` runs the drops whose time has come; the `run_due_work`
 management command calls it every few seconds. While the helpdesk has paused a
 game (forced it inactive, see `Game.drops_paused`) its drops wait: they run
 once the game is switched back on. Nor do drops run once the game is over.
