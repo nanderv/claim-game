@@ -160,6 +160,7 @@ class ClaimCoinTests(CoinTestBase):
         self.client.force_login(self.bob)
         state = self.client.get(game_url(self, "game.state")).json()
         self.assertEqual({t["name"]: t["coins"] for t in state["teams"]}, {"Red": 3, "Blue": 3})
+        self.assertEqual({t["name"]: t["icon"] for t in state["teams"]}, {"Red": "", "Blue": ""})
         self.assertEqual(state["claim_costs"], [2, 4])
         self.assertTrue(state["unclaim_enabled"])
 

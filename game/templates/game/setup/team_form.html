@@ -15,6 +15,7 @@
             {% csrf_token %}
             {{ form.non_field_errors }}
             {{ form.name.as_field_group }}
+            {{ form.icon.as_field_group }}
             {{ form.color.as_field_group }}
             <fieldset class="fieldset">
                 <legend class="fieldset-legend">{{ form.users.label }}</legend>

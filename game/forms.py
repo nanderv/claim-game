@@ -514,7 +514,7 @@ class TeamForm(forms.ModelForm):
 
     class Meta:
         model = Team
-        fields = ("name", "color", "users")
+        fields = ("name", "icon", "color", "users")
         widgets = {"name": forms.TextInput, "color": forms.TextInput(attrs={"type": "color"})}
 
     def __init__(self, *args, game: Game, **kwargs):

@@ -293,7 +293,7 @@ def game_state(request, game_id: str, role: str):
         # A team's coins are None for a viewer from whom the game hides them (Game.hide_coin_totals),
         # and so are the coins of its balance still pending (game/coins.py).
         "teams": [
-            {"id": t.id, "name": t.name, "color": t.color,
+            {"id": t.id, "name": t.name, "icon": t.icon, "color": t.color,
              "coins": None if coins_hidden and t != my_team else t.coins,
              "pending": None if pending_hidden and t != my_team else pending.get(t.id, 0)}
             for t in Team.objects.filter(game=game).order_by("name", "id")

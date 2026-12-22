@@ -788,9 +788,12 @@ function teamIcon(team, dx, dy) {
     });
 }
 
-/** The team's marker as an element: a round dot in its colour with its initial (also used off the map). */
+/**
+ * The team's marker as an element: a round dot in its colour with its icon, or
+ * the initial of its name if it has none (also used off the map).
+ */
 function teamIconElement(team) {
-    const initial = initialOf(team.name);
+    const initial = (team.icon || "").trim() || initialOf(team.name);
     const dot = textElement("div", initial);
     // Emoji bring their own colours: a bit bigger, and without the black outline letters need.
     const emoji = EMOJI.test(initial);
