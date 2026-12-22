@@ -673,6 +673,12 @@ class Team(models.Model):
         r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$", "Give a colour like #e03030.",
     )])
     name = models.TextField()
+    # What the team's map marker shows. Empty means the first character of
+    # its name, which the map works out itself (map.js, initialOf).
+    icon = models.CharField(
+        max_length=16, blank=True, default="",
+        help_text="A letter or emoji for the team's map marker. Leave it empty to use the first character of the name.",
+    )
     # The team's balance. Only change it through game/coins.py, which also
     # writes each change to the ledger (`CoinTransfer`); the ledger adds up to it.
     coins = models.IntegerField(default=0, editable=False)

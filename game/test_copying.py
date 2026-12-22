@@ -28,7 +28,7 @@ class CopyGameTests(TestCase):
         self.helper = User.objects.create_user("helper")
         self.player = User.objects.create_user("player")
         self.source.helpdesk.add(self.helper)
-        self.red = Team.objects.create(game=self.source, name="Red", color="#f00")
+        self.red = Team.objects.create(game=self.source, name="Red", icon="🦊", color="#f00")
         self.red.users.add(self.player)
         Team.objects.create(game=self.source, name="Blue", color="#00f")
         self.start = timezone.now() - timedelta(days=30)
@@ -62,7 +62,8 @@ class CopyGameTests(TestCase):
     def test_teams_start_fresh(self):
         game = copy_game(self.source, name="Autumn")
         teams = list(game.team_set.order_by("id"))
-        self.assertEqual([(t.name, t.color, t.coins) for t in teams], [("Red", "#f00", 7), ("Blue", "#00f", 7)])
+        self.assertEqual([(t.name, t.icon, t.color, t.coins) for t in teams],
+                         [("Red", "🦊", "#f00", 7), ("Blue", "", "#00f", 7)])
         self.assertFalse(teams[0].users.exists())
         # Only the starting coins are in the event log.
         self.assertEqual(GameAction.objects.filter(game=game).count(), 2)

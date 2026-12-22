@@ -44,7 +44,7 @@ def copy_game(
         if teams:
             for team in source.team_set.order_by("id").prefetch_related("users"):
                 # Saving a new team grants it the game's starting coins.
-                copy = Team.objects.create(game=game, name=team.name, color=team.color)
+                copy = Team.objects.create(game=game, name=team.name, icon=team.icon, color=team.color)
                 if team_members:
                     copy.users.set(team.users.all())
 

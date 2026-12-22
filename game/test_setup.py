@@ -311,6 +311,12 @@ class TeamTests(SetupTestCase):
         self.assertEqual((team.name, team.color, team.coins), ("Red", "#ff0000", 5))
         self.assertEqual(set(team.users.all()), {self.player, self.other})
 
+    def test_team_icon_is_optional(self):
+        url = reverse("game.setup.team_create", args=[self.game.id])
+        self.client.post(url, {"name": "Red", "color": "#ff0000"})
+        self.client.post(url, {"name": "Blue", "icon": " 🚋 ", "color": "#0000ff"})
+        self.assertEqual(dict(self.game.team_set.values_list("name", "icon")), {"Red": "", "Blue": "🚋"})
+
     def test_team_colour_must_be_a_hex_colour(self):
         response = self.client.post(reverse("game.setup.team_create", args=[self.game.id]), {
             "name": "Red", "color": "red;background:url(x)",
