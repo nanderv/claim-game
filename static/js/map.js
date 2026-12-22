@@ -36,12 +36,14 @@ const PANEL_BOTTOM_GAP_PX = 24; // a panel stops this far above the map's bottom
 const PANEL_MIN_HEIGHT_PX = 160;
 const HIGHLIGHT_MARGIN_PX = 5; // a highlight ring (setHighlight) sits this far outside the circle ...
 const HIGHLIGHT_MIN_RADIUS_PX = 7; // ... and is at least this big
-// What is selected (setSelected, or a zone or line whose popup is open): blue with a white edge, so it
-// shows on any team or zone colour. Its ring goes outside a highlight ring, so both can show.
-const SELECTED_COLOR = "#1d4ed8";
-const SELECTED_WEIGHT_PX = 4;
-const SELECTED_EDGE_PX = 2; // white on both sides
-const SELECTED_MARGIN_PX = 12;
+// The selected place (setSelected) has a few thin yellow arcs around it, with a dark edge so they
+// also show on a light map. They go just outside a highlight ring, so both can show.
+const SELECTED_COLOR = "#facc15";
+const SELECTED_EDGE_COLOR = "#422006";
+const SELECTED_WEIGHT_PX = 3;
+const SELECTED_ARCS = 4;
+const SELECTED_ARC_SHARE = 0.55; // how much of the circle the arcs cover; the rest is the gaps
+const SELECTED_MARGIN_PX = 9; // the arcs sit this far outside the circle
 const SELECTED_PIN_RADIUS_PX = 25; // around a bounty's or challenge's pin ...
 const SELECTED_PIN_OFFSET_PX = 18; // ... whose middle is this far above its spot
 const CLAIM_NUMBER_DISTANCE = 0.55; // how far out from the centre a slice's number sits, as a share of the radius
@@ -104,6 +106,10 @@ class MapView {
         highlightPane.style.zIndex = 410;
         highlightPane.style.pointerEvents = "none";
         this.highlightLayer = L.layerGroup().addTo(this.leaflet);
+        // The arcs around the selected place: above the highlight rings, never in the way.
+        const selectedPane = this.leaflet.createPane("selected");
+        selectedPane.style.zIndex = 411;
+        selectedPane.style.pointerEvents = "none";
         this.selectedLayer = L.layerGroup().addTo(this.leaflet);
         // Without a card (setCard) the selected place is the one whose popup is open.
         this.leaflet.on("popupopen", ({popup}) => {
@@ -156,11 +162,10 @@ class MapView {
         // Without showZones the zones are not drawn; route point popups can still name them.
         for (const zone of showZones ? data.zones : []) {
             // A zone without a colour (Zone.color) keeps Leaflet's default blue.
-            const feature = {type: "Feature", properties: zone.properties, geometry: zone.geometry};
-            const layer = L.geoJSON(feature, zone.color ? {style: {color: zone.color, fillColor: zone.color}} : {})
+            L.geoJSON({type: "Feature", properties: zone.properties, geometry: zone.geometry},
+                zone.color ? {style: {color: zone.color, fillColor: zone.color}} : {})
                 .bindPopup(textElement("div", this.zoneNames.get(zone.id)))
                 .addTo(this.leaflet);
-            this.outlineWhileOpen(layer, (style) => L.geoJSON(feature, {...style, style: {...style, fill: false}}));
         }
 
         this.lines = [];
@@ -177,7 +182,6 @@ class MapView {
             });
             if (this.showLines) {
                 polyline.bindPopup(textElement("div", line.name));
-                this.outlineWhileOpen(polyline, (style) => L.polyline(polyline.getLatLngs(), style), polyline.options.weight);
             }
             polyline.addTo(this.leaflet);
             this.lines.push({data: line, polyline});
@@ -511,7 +515,7 @@ class MapView {
         }
     }
 
-    /** Ring the selected place ({kind, id}), or none for null. */
+    /** Put arcs around the selected place ({kind, id}), or none for null. */
     setSelected(place) {
         this.selected = place;
         this.drawSelected();
@@ -531,20 +535,16 @@ class MapView {
             const point = this.leaflet.latLngToLayerPoint(center).subtract([0, SELECTED_PIN_OFFSET_PX]);
             center = this.leaflet.layerPointToLatLng(point);
         }
-        for (const style of selectedStyles()) {
-            L.circleMarker(center, {...style, pane: "highlights", radius, fill: false}).addTo(this.selectedLayer);
+        radius = Math.round(radius); // as Leaflet draws it, so the arcs come out even
+        const step = 2 * Math.PI * radius / SELECTED_ARCS;
+        const arc = step * SELECTED_ARC_SHARE;
+        for (const [color, weight] of [[SELECTED_EDGE_COLOR, SELECTED_WEIGHT_PX + 1.5], [SELECTED_COLOR, SELECTED_WEIGHT_PX]]) {
+            L.circleMarker(center, {
+                pane: "selected", radius, color, weight, opacity: 1, fill: false, interactive: false, lineCap: "round",
+                // The circle starts at its left: half a gap first puts the gaps left, right, above and below.
+                dashArray: `${arc} ${step - arc}`, dashOffset: `${(arc - step) / 2}`,
+            }).addTo(this.selectedLayer);
         }
-    }
-
-    /**
-     * Outline a zone or line while its popup is open. `draw` makes its shape again in a given
-     * style. It goes under the map's lines and route points, so around a line it has to be
-     * wider than the line's own `width` in pixels.
-     */
-    outlineWhileOpen(layer, draw, width = 0) {
-        const outline = L.layerGroup(selectedStyles(width).map((style) => draw({...style, pane: "trails"})));
-        layer.on("popupopen", () => outline.addTo(this.leaflet));
-        layer.on("popupclose", () => outline.remove());
     }
 
     /** The place ({kind, id}) a popup belongs to, or null (a zone's or line's). */
@@ -787,17 +787,6 @@ class MapView {
 }
 
 const STALE_OPACITY = 0.4;
-
-/** The strokes that mark something as selected, bottom first; around a line `width` pixels wide, or on an edge. */
-function selectedStyles(width = 0) {
-    // Around a line the colour shows on both sides of it, so it needs twice the weight.
-    const weight = width ? width + 2 * SELECTED_WEIGHT_PX : SELECTED_WEIGHT_PX;
-    const style = {opacity: 1, interactive: false};
-    return [
-        {...style, color: "#ffffff", weight: weight + 2 * SELECTED_EDGE_PX},
-        {...style, color: SELECTED_COLOR, weight},
-    ];
-}
 
 /**
  * Give a marker its popup content. Coin and position events re-render popups
