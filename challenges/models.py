@@ -3,12 +3,18 @@
 How they are played is in challenges/play.py; keeping them in a Google Sheet in
 challenges/sheets.py.
 """
+from datetime import datetime, timedelta
+
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
 from game import rewards
 from game.features import FeatureSettings
 from game.models import Game, Team
+
+# A challenge's longest time limit, in minutes: a week.
+MAX_TIME_LIMIT = 7 * 24 * 60
 
 
 class ChallengeSettings(FeatureSettings):
@@ -57,6 +63,22 @@ class ChallengeSettings(FeatureSettings):
         help_text="New challenges after a completed one stop at this many open challenges. 0: no limit.",
     )
 
+    # Challenges with a time limit (`Challenge.time_limit`, challenges/time_limits.py), and which come back.
+    replace_expired = models.BooleanField(
+        default=False, verbose_name="replace challenges that run out of time",
+        help_text="When a challenge's time limit is hit it closes, and another one drops at random in its place, "
+                  "up to the most open at once.",
+    )
+    reshuffle_percent = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(100)],
+        verbose_name="reshuffle after (% dropped)",
+        help_text="Works like the cut card in blackjack: once this share of the challenges has dropped, those that "
+                  "ran out of time and no team completed can drop again, together with the ones left. The count "
+                  "then starts again. 100: only when none are left. Empty: a challenge drops once.",
+    )
+    # How many challenges dropped since the last reshuffle (challenges/play.py `_shuffle`).
+    dealt = models.PositiveIntegerField(default=0, editable=False)
+
     class CoinBoost(models.TextChoices):
         COMPOUND = "compound", "Compound: each failure multiplies the coins again"
         LINEAR = "linear", "Linear: each failure adds the same share of the original coins"
@@ -97,8 +119,8 @@ class ChallengeSettings(FeatureSettings):
     sheet_mode = models.CharField(max_length=10, choices=SheetMode.choices, default=SheetMode.BOTH)
     sheet_synced_at = models.DateTimeField(null=True, blank=True)
 
-    # A copy's challenges get new ids, so it does not share the source's sheet.
-    NOT_COPIED = ("sheet_url", "sheet_mode", "sheet_synced_at")
+    # A copy's challenges get new ids, so it does not share the source's sheet. None of them dropped yet.
+    NOT_COPIED = ("sheet_url", "sheet_mode", "sheet_synced_at", "dealt")
 
     class Meta:
         verbose_name = "challenge settings"
@@ -147,9 +169,22 @@ class Challenge(models.Model):
         help_text="A team's report is approved at once when its GPS was near the challenge, whatever the "
                   "game's “Rewards for hand-ins”. For challenges that are easy once a team is at the spot.",
     )
+    # How long it stays open once it dropped, in minutes; None: as long as the game lasts.
+    # Then it closes by itself (challenges/time_limits.py).
+    time_limit = models.PositiveIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(MAX_TIME_LIMIT)],
+        verbose_name="time limit (minutes)",
+        help_text="It closes by itself this long after it dropped. Empty: no limit.",
+    )
+    # When its time is up, while its clock runs; None while the clock stands still (players cannot play).
+    expires_at = models.DateTimeField(null=True, blank=True)
+    # What its clock had left when it stopped; None: it runs, or it did not start yet (all of `time_limit`).
+    time_left_seconds = models.PositiveIntegerField(null=True, blank=True)
+    # Whether it closed because its time was up, not by the helpdesk: then it may drop again.
+    timed_out = models.BooleanField(default=False)
     # Set when the helpdesk dropped it into the game (it shows on the map).
     dropped_at = models.DateTimeField(null=True, blank=True)
-    # Set when the helpdesk closed it: teams can no longer hand it in (it leaves the map).
+    # Set when the helpdesk closed it, or its time was up: teams can no longer hand it in (it leaves the map).
     closed_at = models.DateTimeField(null=True, blank=True)
     # How often a team failed it this game: gave up on its attempt (challenges/attempts.py) or had its
     # hand-in rejected (challenges/reports.py). Its reward goes up with each (`current_reward`).
@@ -192,7 +227,7 @@ class Challenge(models.Model):
     @property
     def status(self) -> str:
         """"waiting" (not dropped yet), "open" (dropped, teams can still do it), "won" (a team did
-        it, so it is done) or "closed" (the helpdesk closed it: no more hand-ins).
+        it, so it is done) or "closed" (the helpdesk closed it or its time was up: no more hand-ins).
 
         With several teams per challenge it stays open once dropped, until the helpdesk closes it."""
         if self.dropped_at is None:
@@ -251,6 +286,22 @@ class Challenge(models.Model):
         """Dropped and teams can still do it: on the map."""
         return self.status == "open"
 
+    def time_is_up(self, now: datetime | None = None) -> bool:
+        """Whether its deadline passed: teams can no longer do it, also in the seconds before
+        the scheduler closes it (challenges/time_limits.py)."""
+        return self.expires_at is not None and self.expires_at <= (now or timezone.now())
+
+    def start_clock(self, running: bool, now: datetime) -> None:
+        """Give it all of its time limit from `now`, or from when players can play (not `running`). Unsaved."""
+        self.time_left_seconds = None
+        self.expires_at = now + timedelta(minutes=self.time_limit) if running and self.time_limit else None
+
+    def clock_dict(self) -> dict:
+        """Its time limit and where its clock stands, for the game page."""
+        return {"time_limit": self.time_limit,
+                "expires_at": self.expires_at.isoformat() if self.expires_at else None,
+                "time_left_seconds": self.time_left_seconds}
+
     @property
     def can_be_awarded(self) -> bool:
         """Whether the helpdesk can award it (to a team that did not do it yet): it dropped and,
@@ -290,6 +341,7 @@ class Challenge(models.Model):
             "auto_approve": self.approves_nearby,
             "marker": self.marker,
             "has_location": self.has_location,
+            **self.clock_dict(),
         }
 
     def summary_dict(self):
@@ -299,7 +351,7 @@ class Challenge(models.Model):
         attempt = next((a for a in self.attempts.all() if a.ended_at is None), None) \
             if ChallengeSettings.of(self.game).one_team_at_a_time else None
         return {**self.to_dict(), "status": self.status, "teams": self.completed_team_ids(),
-                "attempt": attempt.to_dict() if attempt else None}
+                "timed_out": self.timed_out, "attempt": attempt.to_dict() if attempt else None}
 
 
 class ChallengeCompletion(models.Model):

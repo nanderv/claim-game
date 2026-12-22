@@ -70,7 +70,9 @@ class Missions {
         for (const challenge of this.layer.challengeList.values()) {
             if (challenge.status !== "open" || this.layer.challengeAttempt(challenge.id)?.team !== this.layer.myTeam) continue;
             count += 1;
-            items.push(this.item(`Trying: ${challengeLabel(challenge)}`, this.layer.challengeReportActions(challenge.id)));
+            const actions = document.createElement("div");
+            actions.append(...[challengeClock(challenge), this.layer.challengeReportActions(challenge.id)].filter(Boolean));
+            items.push(this.item(`Trying: ${challengeLabel(challenge)}`, actions));
         }
         for (const report of this.layer.challengeReports.values()) {
             if (report.team !== this.layer.myTeam) continue;

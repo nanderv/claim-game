@@ -97,6 +97,8 @@ class EventLog {
         // Goal points following the map: the scores show the result, and the event
         // only tells open maps to reload the goals.
         if (event.event_type === "goal.track") return true;
+        // The clocks of challenges follow the game, whose own event says it (challenges/time_limits.py).
+        if (event.event_type === "challenge.clock") return true;
         // The helpdesk gets the team's own quest.play too: that one says which quest it was.
         if (event.event_type === "quest.played" && this.layer.isHelpdesk) return true;
         // Photo book: the team and the helpdesk get the review itself, which says more.
@@ -248,6 +250,11 @@ class EventLog {
                 const links = (content.challenges || []).map((c) => this.placeLink("challenge", c.id, c.name, c.name));
                 const list = links.flatMap((link, i) => (i === 0 ? [link] : [", ", link]));
                 if (links.length === 0) return ["The helpdesk dropped challenges, but none were left"];
+                if (content.replaces) {
+                    // Dropped in the place of challenges whose time was up (challenges/time_limits.py).
+                    return [links.length === 1 ? "A new challenge took its place: "
+                        : `${links.length} new challenges took their place: `, ...list];
+                }
                 if (content.refill) {
                     // Dropped by themselves after an accepted hand-in (challenges/play.py `refill`).
                     return [links.length === 1 ? "A challenge was done, so a new one appeared: "
@@ -276,7 +283,16 @@ class EventLog {
                 // A pending win was approved: what its reward held back came (game/rewards.py).
                 return [`${team} got ${(content.given ?? []).map((g) => g.text).join(", ")} for `
                     + `${content.title ?? "a win"}, now the helpdesk has checked it` + notGiven(content.given)];
+            case "challenge.shuffle": {
+                const count = (content.challenges ?? []).length;
+                return [count === 1 ? "Reshuffled: a challenge nobody completed can appear again"
+                    : `Reshuffled: ${count} challenges nobody completed can appear again`];
+            }
+            case "challenge.clock":
+                return [(content.challenges ?? []).some((c) => c.expires_at) ? "The clocks of the challenges run"
+                    : "The clocks of the challenges stand still"];
             case "challenge.close":
+                if (content.expired) return [`Time ran out for the challenge ${content.name ?? ""}`];
                 return [`The helpdesk closed the challenge ${content.name ?? ""}: it can no longer be handed in`];
             case "challenge.reopen":
                 return [`The helpdesk reopened the challenge ${content.name ?? ""}`];

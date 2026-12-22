@@ -47,7 +47,7 @@ class KindFilter(admin.SimpleListFilter):
 
 @admin.register(BountyDrop)
 class BountyDropAdmin(ChangeGamePermissionMixin, admin.ModelAdmin):
-    """Scheduled drops. The scheduler (run_bounty_drops) runs them on time."""
+    """Scheduled drops. The scheduler (run_due_work) runs them on time."""
     form = BountyDropForm
     list_display = ("scheduled_local", "game", "kind", "rules", "executed_local", "spawned_count")
     list_select_related = ("game__map", "repeat_of__game__map")

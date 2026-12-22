@@ -901,6 +901,9 @@ function bountyIcon(bounty) {
     });
 }
 
+// A challenge's clock turns red for the last minutes.
+const CLOCK_WARNING_SECONDS = 5 * 60;
+
 const CHALLENGE_FLAG = "M10 7v12M10 7.5h8.5l-2 3 2 3H10";
 
 // The badge on a challenge's pin by its `marker` (challenges/models.py): a red "%" for one whose
@@ -1024,8 +1027,56 @@ function challengePopup(data, actions = null) {
         line.className = "font-semibold";
         popup.append(line);
     }
+    const clock = challengeClock(data);
+    if (clock) popup.append(clock);
     if (actions) popup.append(actions);
     return popup;
+}
+
+/** "1 h 30 min", "20 min": a challenge's time limit, in minutes. */
+function timeLimitText(minutes) {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return [hours ? `${hours} h` : "", rest ? `${rest} min` : ""].filter(Boolean).join(" ");
+}
+
+/** "1:05:09", "4:30": seconds as a clock shows them. */
+function countdownText(seconds) {
+    const two = (n) => String(n).padStart(2, "0");
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds / 60) % 60;
+    return `${hours ? `${hours}:${two(minutes)}` : minutes}:${two(seconds % 60)}`;
+}
+
+/** Whether a challenge's deadline passed; the server closes it within seconds (challenges/time_limits.py). */
+function challengeTimeIsUp({expires_at: expiresAt}) {
+    return expiresAt != null && new Date(expiresAt).getTime() <= Date.now();
+}
+
+/** What is left of a challenge's time limit, as a line `tickChallengeClocks` keeps up to date; null without one. */
+function challengeClock({time_limit: limit, expires_at: expiresAt, time_left_seconds: left}) {
+    if (!limit) return null;
+    if (expiresAt == null) {
+        // The clock only runs while players can play.
+        return textElement("p", left == null ? `⏱ Time limit: ${timeLimitText(limit)}`
+            : `⏱ ${countdownText(left)} left (paused)`);
+    }
+    const line = textElement("p", "");
+    line.className = "tabular-nums";
+    line.dataset.expiresAt = expiresAt;
+    tickChallengeClock(line);
+    return line;
+}
+
+function tickChallengeClock(line) {
+    const seconds = Math.ceil((new Date(line.dataset.expiresAt).getTime() - Date.now()) / 1000);
+    line.textContent = seconds > 0 ? `⏱ ${countdownText(seconds)} left` : "⏱ Time is up";
+    line.classList.toggle("text-error", seconds <= CLOCK_WARNING_SECONDS);
+}
+
+/** Move every challenge's clock on the page on. */
+function tickChallengeClocks() {
+    for (const line of document.querySelectorAll("[data-expires-at]")) tickChallengeClock(line);
 }
 
 /** Create an element with text content; never interprets the text as HTML. */

@@ -227,8 +227,8 @@ get one gets one new bounty, picked at random from the bounties that have not
 spawned in the game yet. When fewer than that are left to drop, the big zones
 are picked at random. See `game/bounty_drops.py`.
 
-The `drops` service (`python manage.py run_bounty_drops`) runs drops when
-their time comes; `podman compose logs drops` shows what it spawned. The
+The `drops` service (`python manage.py run_due_work`) runs drops when
+their time comes, and closes challenges whose time limit is hit; `podman compose logs drops` shows what it spawned. The
 admin's "Drop now" action runs selected drops right away. Games with bounties
 switched off (the game's "Bounties enabled") show no bounties and their drops
 spawn nothing.

@@ -13,7 +13,7 @@ class ChallengeSettingsForm(FeatureSettingsForm):
         model = ChallengeSettings
         fields = ("enabled", "multi_team", "team_reports", "auto_approve_distance_m", "one_team_at_a_time",
                   "retry_failed", "start_count", "refill_count", "max_open", "fail_boost_percent", "fail_boost_mode",
-                  "steal_fail_boost", "steal_fail_boost_mode")
+                  "steal_fail_boost", "steal_fail_boost_mode", "replace_expired", "reshuffle_percent")
         labels = {"enabled": "Use challenges", "multi_team": "Several teams per challenge",
                   "team_reports": "Teams report challenges done",
                   "auto_approve_distance_m": "Auto-approve distance (m)",
@@ -22,7 +22,9 @@ class ChallengeSettingsForm(FeatureSettingsForm):
                   "start_count": "Challenges at the start", "refill_count": "New challenges per completed one",
                   "max_open": "Most open challenges at once", "fail_boost_percent": "More coins per failure (%)",
                   "fail_boost_mode": "How coins go up per failure", "steal_fail_boost": "Bigger steals per failure",
-                  "steal_fail_boost_mode": "How steals grow per failure"}
+                  "steal_fail_boost_mode": "How steals grow per failure",
+                  "replace_expired": "Replace challenges that run out of time",
+                  "reshuffle_percent": "Reshuffle after (% dropped)"}
         help_texts = {"enabled": "Dropped by the helpdesk and awarded to teams. Off: none are shown or "
                                  "dropped; the challenges are kept for when you switch them on again.",
                       "team_reports": "Teams tell the game they did a challenge, from its popup or the challenge "
@@ -34,7 +36,8 @@ class ChallengeForm(forms.ModelForm):
     latitude and longitude it has no location (it stays on the list, off the map)."""
     class Meta:
         model = Challenge
-        fields = ("name", "type", "description", "latitude", "longitude", "reward", "reward_text", "auto_approve")
+        fields = ("name", "type", "description", "latitude", "longitude", "reward", "reward_text", "auto_approve",
+                  "time_limit")
         field_classes = {"reward": RewardField}
 
     def __init__(self, *args, game: Game, **kwargs):

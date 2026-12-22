@@ -30,6 +30,18 @@ where a done challenge stays on the board. Removing an award later does not
 take the new ones back, so the board may then hold more than the most.
 "Drop challenges" offers `start_count` while none have dropped.
 
+A challenge with a time limit closes by itself when its time is up
+(challenges/time_limits.py). With `ChallengeSettings.replace_expired` another
+drops in its place (`replace_expired`).
+
+A challenge drops once, unless the game reshuffles
+(`ChallengeSettings.reshuffle_percent`). That works like the cut card in
+blackjack: the challenges that can drop are the shoe, and once that share of
+it was dealt (`ChallengeSettings.dealt`, against what is left), the next drop
+first puts back the challenges whose time was up and that no team completed
+(`_shuffle`), and the count starts again. When the shoe runs out during a drop
+it reshuffles there and then. Event: `challenge.shuffle` ({"challenges": [ids]}).
+
 Each time a team fails a challenge (gives up on its attempt, or the helpdesk
 rejects its report) the challenge counts a failure, and its reward goes up
 (`Challenge.current_reward`): its coins and steals by the game's settings.
@@ -37,7 +49,7 @@ An award pays the reward as it is then. Event: `challenge.update`
 ({"challenge", "failed": true}).
 
 Events: `challenge.spawn` ({"challenges": [...], "asked": <how many>, "refill": true when it
-dropped after an accepted hand-in}) and
+dropped after an accepted hand-in, "replaces": the ids whose time was up, when it dropped in their place}) and
 `challenge.complete` ({"challenge", "name", "team", "coins", "text" ("" since rewards are formulas),
 "rewards" (game/rewards.py `Award`),
 "stays_open": whether other teams can still do it, "closed": whether the
@@ -56,7 +68,8 @@ The helpdesk can also close an open challenge (most useful with several teams
 per challenge, which otherwise stay open all game): it leaves the map, the
 list marks it closed, and teams can no longer hand it in. Reopening undoes
 that. The helpdesk can still add and remove awards on a closed challenge, to
-put mistakes right; it stays closed. Events: `challenge.close` ({"challenge", "name"}) and `challenge.reopen`
+put mistakes right; it stays closed. Events: `challenge.close` ({"challenge", "name",
+"expired": true when its time was up}) and `challenge.reopen`
 ({"challenge", "name", "status"}: "open", or "won" when a team already did it
 and only one team may).
 
@@ -81,6 +94,7 @@ Event: `challenge.report_resolved` (the team and the helpdesk: {"report",
 """
 import logging
 import random
+from collections.abc import Sequence
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -102,6 +116,7 @@ from game.models import Game, GameAction, Team
 logger = logging.getLogger(__name__)
 
 SPAWN_EVENT = "challenge.spawn"
+SHUFFLE_EVENT = "challenge.shuffle"
 COMPLETE_EVENT = "challenge.complete"
 UNCOMPLETE_EVENT = "challenge.uncomplete"
 CLOSE_EVENT = "challenge.close"
@@ -125,25 +140,111 @@ def drop_challenges(game: Game, count: int, user=None, rng: random.Random | None
     Sends one `challenge.spawn` event, also when none were left; with `refill` it says the
     drop came after an accepted hand-in (`refill`). Returns the challenges it dropped and that event.
     """
+    chosen, events = drop_events(game, count, user, rng, refill=refill)
+    return chosen, events[-1]
+
+
+def drop_events(game: Game, count: int, user=None, rng: random.Random | None = None, *, refill: bool = False,
+                replaces: Sequence[int] = ()) -> tuple[list[Challenge], list[GameAction]]:
+    """As `drop_challenges`, returning every event: the `challenge.shuffle` of each reshuffle, then
+    the `challenge.spawn`. With `replaces` the drop takes the place of those challenges (ids), whose
+    time was just up: they only come back at once when nothing else is left to drop."""
     if count < 1:
         raise ChallengeError("Drop at least one challenge.")
     rng = rng or random.Random()
     with transaction.atomic():
         # One drop per game at a time, so two drops cannot pick the same challenge.
         Game.objects.select_for_update().filter(id=game.id).first()
-        left = list(Challenge.objects.filter(game=game, dropped_at__isnull=True).order_by("id"))
-        chosen = sorted(rng.sample(left, min(count, len(left))), key=lambda c: c.id)
+        settings = ChallengeSettings.objects.filter(game=game).first() or ChallengeSettings.of(game)
         now = timezone.now()
-        Challenge.objects.filter(id__in=[c.id for c in chosen]).update(dropped_at=now)
-        for challenge in chosen:
-            challenge.dropped_at = now
-        action = GameAction.objects.create(
+        running = settings.enabled and game.is_open(now)
+        percent, dealt = settings.reshuffle_percent, settings.dealt
+        chosen, events = [], []
+
+        def take():
+            nonlocal dealt
+            left = list(Challenge.objects.filter(game=game, dropped_at__isnull=True).order_by("id"))
+            picked = rng.sample(left, min(count - len(chosen), len(left)))
+            for challenge in picked:
+                challenge.dropped_at = now
+                challenge.start_clock(running, now)
+            Challenge.objects.bulk_update(picked, ["dropped_at", "expires_at", "time_left_seconds"])
+            dealt += len(picked)
+            chosen.extend(picked)
+
+        def shuffle(but=()):
+            nonlocal dealt
+            event = _shuffle(game, user, but)
+            if event is not None:
+                events.append(event)
+                dealt = 0
+
+        # The cut card came out in an earlier drop: that one finished first, as a round does.
+        if percent and dealt and dealt * 100 >= percent * (dealt + challenges_left(game)):
+            shuffle(replaces)
+        take()
+        if percent and len(chosen) < count:
+            shuffle(replaces)
+            take()
+        if percent and len(chosen) < count and replaces:
+            shuffle()
+            take()
+        ChallengeSettings.objects.filter(game=game).update(dealt=dealt)
+        chosen.sort(key=lambda c: c.id)
+        events.append(GameAction.objects.create(
             game=game, user=user, event_type=SPAWN_EVENT,
             event_content={"challenges": [c.to_dict() for c in chosen], "asked": count,
-                           **({"refill": True} if refill else {})},
-        )
+                           **({"refill": True} if refill else {}),
+                           **({"replaces": list(replaces)} if replaces else {})},
+        ))
     logger.info("Dropped %d of %d asked challenges in game %s", len(chosen), count, game.id)
-    return chosen, action
+    return chosen, events
+
+
+def returnable_challenges(game: Game):
+    """The challenges a reshuffle puts back among those that can drop: their time was up, no team
+    completed them, and no report of them waits for the helpdesk (it may still approve that).
+    Not those the helpdesk closed: it may have had its reasons."""
+    return Challenge.objects.filter(game=game, dropped_at__isnull=False, closed_at__isnull=False, timed_out=True) \
+        .exclude(id__in=ChallengeCompletion.objects.filter(challenge__game=game).values("challenge")) \
+        .exclude(id__in=ChallengeReport.objects.filter(game=game, status=ChallengeReport.Status.OPEN)
+                 .values("challenge"))
+
+
+def _shuffle(game: Game, user=None, but: Sequence[int] = ()) -> GameAction | None:
+    """Put the challenges that ran out of time and nobody completed (`returnable_challenges`), without
+    `but`, back among those that can drop. Their attempts and reports go, so no team is locked out of
+    them or still trying them; they keep their failures, and with them the raised reward. Returns the
+    `challenge.shuffle` event, or None when there are none. For `drop_events`, which holds the game."""
+    # Not the ones someone is handling right now (an award, say, which may wait for the game this
+    # drop holds): they come back at a later reshuffle.
+    locked = [c.id for c in Challenge.objects.select_for_update(skip_locked=True)
+              .filter(game=game, timed_out=True).exclude(id__in=but).order_by("id")]
+    # Asked again now they are locked: an award may have come in just before.
+    ids = list(returnable_challenges(game).filter(id__in=locked).order_by("id").values_list("id", flat=True))
+    if not ids:
+        return None
+    ChallengeAttempt.objects.filter(challenge__in=ids).delete()
+    ChallengeReport.objects.filter(challenge__in=ids).delete()
+    Challenge.objects.filter(id__in=ids).update(
+        dropped_at=None, closed_at=None, timed_out=False, expires_at=None, time_left_seconds=None)
+    logger.info("Reshuffled %d challenges in game %s", len(ids), game.id)
+    return GameAction.objects.create(game=game, user=user, event_type=SHUFFLE_EVENT,
+                                     event_content={"challenges": ids})
+
+
+def replace_expired(game: Game, expired: Sequence[int]) -> list[GameAction]:
+    """The time of the `expired` challenges (ids) was just up: drop as many in their place, up to
+    `max_open` open ones at once, when the game replaces them. Returns the events."""
+    settings = ChallengeSettings.of(game)
+    if not settings.replace_expired:
+        return []
+    count = len(expired)
+    if settings.max_open:
+        count = min(count, settings.max_open - open_challenges(game).count())
+    if count < 1 or not can_drop(game):
+        return []
+    return drop_events(game, count, replaces=expired)[1]
 
 
 def announce_change(challenge: Challenge, user=None) -> GameAction | None:
@@ -257,7 +358,7 @@ def award_events(challenge_id: int, game: Game, team: Team, user=None, *, option
 def refill(game: Game, user=None) -> list[GameAction]:
     """After the helpdesk accepted a hand-in of an open challenge, which left the board: drop the
     game's `refill_count` more, up to `max_open` open challenges at once. Returns the
-    `challenge.spawn` event (with "refill": true), or none when nothing drops: refilling is off,
+    `challenge.spawn` event (with "refill": true; a reshuffle's comes first), or none when nothing drops: refilling is off,
     several teams may do each challenge (the challenge stays on the board), the board is full, or
     no challenges are left."""
     settings = ChallengeSettings.of(game)
@@ -266,9 +367,9 @@ def refill(game: Game, user=None) -> list[GameAction]:
     count = settings.refill_count
     if settings.max_open:
         count = min(count, settings.max_open - open_challenges(game).count())
-    if count < 1 or not challenges_left(game):
+    if count < 1 or not can_drop(game):
         return []
-    return [drop_challenges(game, count, user, refill=True)[1]]
+    return drop_events(game, count, user, refill=True)[1]
 
 
 def _settle_reports(challenge: Challenge, team: Team, user, others_too: bool,
@@ -395,7 +496,8 @@ def close_challenge(challenge_id: int, game: Game, user=None) -> GameAction:
         if challenge is None or not challenge.is_open:
             raise ChallengeError("That challenge is not open in this game.")
         challenge.closed_at = timezone.now()
-        challenge.save(update_fields=["closed_at"])
+        challenge.expires_at = challenge.time_left_seconds = None
+        challenge.save(update_fields=["closed_at", "expires_at", "time_left_seconds"])
         action = GameAction.objects.create(
             game=game, user=user, event_type=CLOSE_EVENT,
             event_content={"challenge": challenge.id, "name": challenge.name},
@@ -405,7 +507,8 @@ def close_challenge(challenge_id: int, game: Game, user=None) -> GameAction:
 
 
 def reopen_challenge(challenge_id: int, game: Game, user=None) -> GameAction:
-    """Undo closing a challenge. Returns the `challenge.reopen` event.
+    """Undo closing a challenge, by the helpdesk or because its time was up: it gets all of its
+    time limit again. Returns the `challenge.reopen` event.
 
     Raises ChallengeError when the challenge is not closed in `game`.
     """
@@ -414,11 +517,15 @@ def reopen_challenge(challenge_id: int, game: Game, user=None) -> GameAction:
             .filter(game=game, id=challenge_id).first()
         if challenge is None or challenge.closed_at is None:
             raise ChallengeError("That challenge is not closed in this game.")
+        now = timezone.now()
         challenge.closed_at = None
-        challenge.save(update_fields=["closed_at"])
+        challenge.timed_out = False
+        challenge.start_clock(ChallengeSettings.of(challenge.game).enabled and challenge.game.is_open(now), now)
+        challenge.save(update_fields=["closed_at", "timed_out", "expires_at", "time_left_seconds"])
         return GameAction.objects.create(
             game=game, user=user, event_type=REOPEN_EVENT,
-            event_content={"challenge": challenge.id, "name": challenge.name, "status": challenge.status},
+            event_content={"challenge": challenge.id, "name": challenge.name, "status": challenge.status,
+                           **challenge.clock_dict()},
         )
 
 
@@ -441,3 +548,9 @@ def dropped_challenges(game: Game):
 def challenges_left(game: Game) -> int:
     """How many of the game's challenges did not drop yet."""
     return Challenge.objects.filter(game=game, dropped_at__isnull=True).count()
+
+
+def can_drop(game: Game) -> bool:
+    """Whether a drop would find a challenge: one that did not drop yet, or that a reshuffle puts back."""
+    return challenges_left(game) > 0 or (
+        ChallengeSettings.of(game).reshuffle_percent is not None and returnable_challenges(game).exists())

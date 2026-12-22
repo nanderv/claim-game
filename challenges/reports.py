@@ -149,6 +149,8 @@ def _reportable(game: Game, challenge_id, team: Team) -> Challenge:
         raise ReportError("That challenge is not open in this game.", 404)
     if challenge.completions.filter(team=team).exists():
         raise ReportError("Your team already did this challenge.")
+    if challenge.timed_out or (challenge.is_open and challenge.time_is_up()):
+        raise ReportError(attempts.TIME_IS_UP)
     if challenge.status == "closed":
         raise ReportError("The helpdesk closed this challenge: it can no longer be handed in.")
     if not challenge.is_open:

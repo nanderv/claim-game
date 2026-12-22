@@ -48,7 +48,7 @@ players, while a helpdesk runs the game from behind the scenes.
 | Django app (`claim_game/`, `game/`, `maps/`, `accounts/`, `live_location/`, `telegram_bot/`) | Pages, admin, game rules. Server-rendered templates with Leaflet, Tailwind and daisyUI. |
 | `eventer/` (Go) | Streams game events to browsers as server-sent events on `/events`, by listening to Postgres notifications. |
 | `manage.py run_telegram_bot` | Takes in players' live locations from Telegram. |
-| `manage.py run_bounty_drops` | Spawns scheduled bounty drops. |
+| `manage.py run_due_work` | Spawns scheduled bounty drops and closes challenges whose time limit is hit. |
 | Postgres | The only data store. Plain Postgres works: geometry is done in Python. |
 | Caddy | Reverse proxy in production; serves static files. |
 
