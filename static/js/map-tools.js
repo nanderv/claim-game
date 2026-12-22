@@ -293,7 +293,8 @@ class MapTools {
         if (!this.challengesPanel) return;
 
         const all = [...this.layer.challengeList.values()];
-        all.sort(byChallengeId);
+        // Those whose time ran out go last, crossed through: they are over, but not won.
+        all.sort((a, b) => ranOut(a) - ranOut(b) || byChallengeId(a, b));
         const counts = {open: 0, won: 0, closed: 0};
         for (const c of all) counts[c.status] += 1;
         // How many can still drop the helpdesk sees by its "Drop challenges" (game.js challengesSection).
@@ -322,6 +323,7 @@ class MapTools {
             : textElement("span", `⚑ ${label}`);
         if (!onMap) name.className = "font-semibold";
         name.classList.add("min-w-0", "break-words");
+        if (ranOut(challenge)) name.classList.add("line-through");
         const where = textElement("span", challenge.has_location ? "📍 Location" : "No location");
         where.className = `badge badge-sm shrink-0 ${challenge.has_location ? "badge-primary badge-outline" : "badge-ghost"}`;
         where.title = challenge.has_location ? "This challenge is at a spot on the map" : "This challenge has no spot on the map";
@@ -400,6 +402,11 @@ class MapTools {
         name.addEventListener("click", () => this.map.showPlace(kind, id));
         return name;
     }
+}
+
+/** Whether a challenge closed because its time ran out (challenges/time_limits.py). */
+function ranOut({status, timed_out: timedOut}) {
+    return status === "closed" && Boolean(timedOut);
 }
 
 /** What a goal measures (goals/specs.py), in the game's words. */

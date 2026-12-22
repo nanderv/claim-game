@@ -4558,6 +4558,9 @@
       }
     }
   }
+  .line-through {
+    text-decoration-line: line-through;
+  }
   .underline {
     text-decoration-line: underline;
   }
