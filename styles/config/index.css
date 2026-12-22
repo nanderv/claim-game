@@ -1,0 +1,217 @@
+/*import tailwindcss and disable automatic source detection*/
+@import "tailwindcss" source(none);
+/*@import "tailwindcss/typography";*/
+@theme {
+  --color-belleyellow: #FFE430;
+  --color-bellered:#7D0000;
+  --breakpoint-3xl: 120rem;
+    --max-w: 1800px;
+    --max-w-sb: 2120px;
+}
+
+@plugin "daisyui" {
+    /* No built-in themes; only the jetlag theme below. */
+    themes: false;
+}
+
+
+@plugin "daisyui/theme" {
+  name: "jetlag";
+  /* Default, so it lands on :root without a data-theme attribute. */
+  default: true;
+  prefersdark: false;
+  color-scheme: "light";
+  /* Warm off-white surfaces, like a printed map or ticket */
+  --color-base-100: oklch(98.5% 0.01 90);
+  --color-base-200: oklch(95.5% 0.02 90);
+  --color-base-300: oklch(90% 0.03 88);
+  --color-base-content: oklch(22% 0.03 260);
+  /* Signal yellow: main buttons, highlights */
+  --color-primary: oklch(86% 0.17 92);
+  --color-primary-content: oklch(20% 0.03 260);
+  /* Transit orange-red: second action, badges */
+  --color-secondary: oklch(66% 0.2 42);
+  --color-secondary-content: oklch(99% 0 0);
+  /* Map blue: links, accents */
+  --color-accent: oklch(52% 0.15 252);
+  --color-accent-content: oklch(98% 0.01 250);
+  /* Dark navy: navbar, footer, dark chips */
+  --color-neutral: oklch(23% 0.035 262);
+  --color-neutral-content: oklch(95% 0.02 90);
+  --color-info: oklch(72% 0.12 230);
+  --color-info-content: oklch(20% 0.05 240);
+  --color-success: oklch(68% 0.15 152);
+  --color-success-content: oklch(20% 0.05 152);
+  --color-warning: oklch(80% 0.16 70);
+  --color-warning-content: oklch(25% 0.06 60);
+  --color-error: oklch(58% 0.22 25);
+  --color-error-content: oklch(99% 0 0);
+  /* Checkboxes, radios, toggles, badges. daisyUI uses 1rem when this is left out, which makes checkboxes round. */
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Metro: a city's trams and metro, in blue and red. A map can pick it (Map.theme); its game and map pages then use it. */
+@plugin "daisyui/theme" {
+  name: "metro";
+  default: false;
+  prefersdark: false;
+  color-scheme: "light";
+  /* Clean white and cool greys, like a tram stop sign */
+  --color-base-100: oklch(100% 0 0);
+  --color-base-200: oklch(96% 0.006 250);
+  --color-base-300: oklch(90% 0.012 250);
+  --color-base-content: oklch(25% 0.06 260);
+  /* Transit blue: main buttons */
+  --color-primary: oklch(45% 0.16 258);
+  --color-primary-content: oklch(100% 0 0);
+  /* Signal red: second action, badges */
+  --color-secondary: oklch(58% 0.23 27);
+  --color-secondary-content: oklch(100% 0 0);
+  /* Orange line: accents */
+  --color-accent: oklch(74% 0.17 62);
+  --color-accent-content: oklch(22% 0.04 60);
+  /* Deep navy: navbar */
+  --color-neutral: oklch(32% 0.12 260);
+  --color-neutral-content: oklch(100% 0 0);
+  /* Blue line */
+  --color-info: oklch(62% 0.14 240);
+  --color-info-content: oklch(100% 0 0);
+  /* Green line */
+  --color-success: oklch(60% 0.15 148);
+  --color-success-content: oklch(100% 0 0);
+  /* Yellow line */
+  --color-warning: oklch(88% 0.17 95);
+  --color-warning-content: oklch(25% 0.05 90);
+  /* Red line */
+  --color-error: oklch(58% 0.23 27);
+  --color-error-content: oklch(100% 0 0);
+  /* Rounder, like a tram's windows and a transit card */
+  --radius-selector: 1rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.75rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Metro: five metro line colours as a stripe under the navbar. */
+[data-theme="metro"] .navbar {
+	border-bottom: 5px solid;
+	border-image: linear-gradient(to right,
+		#2b9a3f 0 20%, #f39200 20% 40%, #0089cf 40% 60%, #e30613 60% 80%, #ffd500 80% 100%) 1;
+}
+
+
+@plugin "@tailwindcss/typography";
+/*register frontend directory*/
+@source "../../**/*.html";
+/* Classes set from JavaScript, e.g. the claim buttons in map popups */
+@source "../../static/js/*.js";
+/* Classes that forms set on their widgets. */
+@source "../../*/forms.py";
+
+/* Django marks fields with errors aria-invalid="true"; give them daisyUI's error colour. */
+.input[aria-invalid="true"],
+.select[aria-invalid="true"],
+.textarea[aria-invalid="true"],
+.file-input[aria-invalid="true"] {
+	--input-color: var(--color-error);
+}
+input[type="color"][aria-invalid="true"] {
+	border-color: var(--color-error);
+}
+
+body {
+	background: var(--color-base-200);
+	font: normal normal 13px/1.4 Segoe, "Segoe UI", Calibri, Helmet, FreeSans, Sans-Serif;
+}
+
+.series_tree ul {
+	padding: 0;
+	list-style: none;
+	color: #369;
+	position: relative;
+}
+
+.series_tree ul:before {
+	content: "";
+	display: block;
+	width: 0px;
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	border-left: 1px solid;
+	background: #f0f0f0;
+}
+
+.series_tree li {
+	font-weight: bold;
+	line-height: 1.2em;
+	margin: 0;
+	padding: 0.8em 0 0 .5em;
+	position: relative;
+}
+
+.series_tree li:before {
+	border-top: 1px solid;
+	content: "";
+	display: block;
+	height: 100%;
+	left: 0;
+	margin-top: 1em;
+	position: absolute;
+	top: 0.3em;
+	width: .5em;
+}
+
+.series_tree li:last-child:before {
+	background: var(--color-base-100);
+	bottom: 0;
+	height: auto;
+	top: 0.3em;
+}
+
+.series_tree > li:before {
+	border-top: none !important;
+}
+.series_tree_self {
+	color: #FF0000;
+}
+.series_tree_other {
+		color: #369;
+}
+.series_tree li div {
+	border-radius: 5px;
+	border: 1px solid #afafaf;
+	margin: 0;
+	max-width: 30em;
+	min-width: 15em;
+	padding: 0.1em 0.2em;
+	background: #f0f0f0;
+	box-shadow: 1px 1px 4px #8F949A;
+	font-weight: bold;
+}
+
+ul.series_tree {
+	margin-left: 0px;
+}
+
+ul.series_tree:before {
+	border-left: none;
+}
+.sticky {
+	position: -webkit-sticky;
+	position: sticky;
+	top: 0px;
+	width: 100%;
+}

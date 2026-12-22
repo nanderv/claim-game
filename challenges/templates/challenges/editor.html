@@ -1,0 +1,19 @@
+{% extends 'map_page.html' %}
+{% load static %}
+{% block title %}Challenges · {{ game.name }}{% endblock %}
+
+{% block map_scripts %}
+    <script src="{% static 'js/dialogs.js' %}"></script>
+    {# The reward's dropdowns, with route points to pick on the map (reward-builder.js). #}
+    {{ game.terms|json_script:"route-point-map-vocabulary" }}
+    {{ game.map_display_settings|json_script:"route-point-map-settings" }}
+    <script src="{% static 'js/tag-select.js' %}"></script>
+    <script src="{% static 'js/route-point-map.js' %}"></script>
+    <script src="{% static 'js/reward-builder.js' %}"></script>
+    <script src="{% static 'js/challenge-editor.js' %}"></script>
+    <script>
+        const config = JSON.parse(document.getElementById("page-config").textContent);
+        const mapView = new MapView("map", {showLandmarks: false, settings: config.mapSettings});
+        mapView.load(config.mapDataUrl).then(() => new ChallengeEditor(mapView, config));
+    </script>
+{% endblock %}

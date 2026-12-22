@@ -1,0 +1,196 @@
+{% extends "photobook/base.html" %}
+{% load static tz %}
+{% block title %}{{ page.task.title }} · Photo book · {{ game.name }}{% endblock %}
+{% block bar %}{% include "photobook/team_switch.html" %}{% endblock %}
+{% block book %}
+{% timezone game.zoneinfo %}
+    <nav class="album-nav" aria-label="Pages">
+        <a href="{{ book_url }}{{ team_query }}">← Contents</a>
+        <span>
+            {% if previous %}<a href="{% url 'photobook.page' game.id role.slug previous.task.id %}{{ team_query }}">‹ {{ previous.number }}</a>{% endif %}
+            <span class="ink-soft mx-2">page {{ page.number }} of {{ total }}</span>
+            {% if next %}<a href="{% url 'photobook.page' game.id role.slug next.task.id %}{{ team_query }}">{{ next.number }} ›</a>{% endif %}
+        </span>
+    </nav>
+
+    <p class="ink-soft hand mt-4"><span class="team-dot" style="background-color: {{ team.color }}"></span>{{ team.name }} · page {{ page.number }}</p>
+    <h1 class="{% if page.done %}struck{% endif %}">{{ page.task.title }}</h1>
+    {% if page.task.description %}<p class="mt-2 ink-soft whitespace-pre-line">{{ page.task.description }}</p>{% endif %}
+
+    <div class="spread">
+        <div>
+            {% with entry=page.latest %}
+            {% if entry and entry.photo_id %}
+                <div class="snapshot large{% if entry.is_turned_down %} faded{% endif %}">
+                    <a href="{% url 'uploads.photo' game.id role.slug entry.photo_id %}" target="_blank" rel="noopener">
+                        <img src="{% url 'uploads.photo' game.id role.slug entry.photo_id %}" alt="{{ team.name }}'s photo for {{ page.task.title }}">
+                    </a>
+                    <span class="corner tl"></span><span class="corner tr"></span><span class="corner br"></span><span class="corner bl"></span>
+                    {% if entry.is_approved %}<span class="stamp stamp-done">✓ Approved</span>
+                    {% elif entry.is_pending %}<span class="stamp stamp-waiting">Waiting</span>
+                    {% else %}<span class="stamp stamp-down">Not accepted</span>{% endif %}
+                </div>
+            {% elif entry %}
+                <div class="empty-slot large"><span>The photo has been removed since.</span></div>
+            {% else %}
+                <div id="photo-slot" class="empty-slot large">
+                    <span class="plus" aria-hidden="true">+</span>
+                    <span>tack a photo here</span>
+                </div>
+            {% endif %}
+            {% endwith %}
+        </div>
+
+        <div class="flex flex-col gap-4">
+            {% with entry=page.latest %}
+            {% if entry %}
+                <div class="hand text-lg">
+                    {% if entry.is_approved %}
+                        <p class="mark-done">✓ Approved{% if entry.coins %}: {{ entry.coins }} {% if entry.coins == 1 %}{{ game.terms.coin }}{% else %}{{ game.terms.coins }}{% endif %}{% endif %}.</p>
+                    {% elif entry.is_pending and entry.instant and entry.coins %}
+                        <p class="mark-waiting">⏳ Paid {{ entry.coins }} {% if entry.coins == 1 %}{{ game.terms.coin }}{% else %}{{ game.terms.coins }}{% endif %}, pending until the helpdesk checks it.</p>
+                    {% elif entry.is_pending %}
+                        <p class="mark-waiting">⏳ Waiting for the helpdesk.</p>
+                    {% elif entry.status == "revoked" %}
+                        <p class="mark-down">✗ The helpdesk took its approval back{% if entry.reason %}: {{ entry.reason }}{% else %}.{% endif %}</p>
+                    {% else %}
+                        <p class="mark-down">✗ Not accepted{% if entry.reason %}: {{ entry.reason }}{% else %}.{% endif %}</p>
+                    {% endif %}
+                </div>
+                <p class="text-sm ink-soft">
+                    Handed in {{ entry.created_at|date:"H:i" }}{% if entry.user %} by {{ entry.user.get_username }}{% endif %}{% if entry.note %} · “{{ entry.note }}”{% endif %}
+                </p>
+            {% endif %}
+
+            {% if role.is_helpdesk and entry %}
+                {% if entry.is_pending %}
+                    <form method="post" action="{% url 'photobook.review' game.id role.slug entry.id 'approve' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" class="album-button green">{% if entry.instant %}✓ Fine (the reward stands){% else %}✓ Approve ({{ next_reward }}){% endif %}</button>
+                    </form>
+                    <form method="post" action="{% url 'photobook.review' game.id role.slug entry.id 'reject' %}" class="album-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <label for="reject-reason">Why not? (the team sees this)</label>
+                        <input id="reject-reason" type="text" name="reason" maxlength="500" placeholder="e.g. the bridge is not on it">
+                        <button type="submit" class="album-button red mt-3">✗ Reject{% if entry.instant and entry.coins %} ({{ entry.coins }} {% if entry.coins == 1 %}{{ game.terms.coin }}{% else %}{{ game.terms.coins }}{% endif %} back){% endif %}</button>
+                    </form>
+                {% elif entry.is_approved %}
+                    <form method="post" action="{% url 'photobook.review' game.id role.slug entry.id 'revoke' %}" class="album-form"
+                          onsubmit="return confirm('The team gives back the coins and can hand in another photo.')">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <label for="revoke-reason">Approved by mistake? Why (the team sees this)</label>
+                        <input id="revoke-reason" type="text" name="reason" maxlength="500">
+                        <button type="submit" class="album-button ghost mt-3">Take the approval back</button>
+                    </form>
+                {% endif %}
+            {% endif %}
+            {% endwith %}
+
+            {% if can_hand_in %}
+                <form id="hand-in" method="post" enctype="multipart/form-data" class="album-form"
+                      action="{% url 'photobook.hand_in' game.id role.slug page.task.id %}">
+                    {% csrf_token %}
+                    <h2>{% if page.turned_down %}Hand in a new photo{% else %}Hand in your photo{% endif %}</h2>
+                    <label for="photo">Take or pick a photo</label>
+                    <input id="photo" type="file" name="photo" accept="image/*" required>
+                    <label for="note" class="mt-3">Note for the helpdesk (optional)</label>
+                    <input id="note" type="text" name="note" maxlength="500">
+                    <p id="hand-in-error" class="mark-down mt-2 hidden" role="alert"></p>
+                    <button type="submit" class="album-button mt-3">📌 Tack it in</button>
+                </form>
+            {% elif is_own and closed_reason and not page.done and not page.waiting %}
+                <p class="mark-waiting">{{ closed_reason }}</p>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if page.entries|length > 1 %}
+    <section class="mt-8" aria-labelledby="earlier">
+        <h2 id="earlier">Earlier tries</h2>
+        <div class="slots">
+            {% for entry in page.entries|slice:"1:" %}
+                <div class="slot">
+                    {% if entry.photo_id %}
+                    <a class="snapshot faded block" href="{% url 'uploads.photo' game.id role.slug entry.photo_id %}" target="_blank" rel="noopener">
+                        <img src="{% url 'uploads.thumbnail' game.id role.slug entry.photo_id %}" alt="An earlier photo for {{ page.task.title }}" loading="lazy">
+                        <span class="corner tl"></span><span class="corner tr"></span><span class="corner br"></span><span class="corner bl"></span>
+                        <span class="stamp small stamp-down">{% if entry.status == "revoked" %}Taken back{% else %}Not accepted{% endif %}</span>
+                    </a>
+                    {% else %}
+                    <div class="empty-slot"><span>photo removed</span></div>
+                    {% endif %}
+                    <div class="slot-caption">{{ entry.created_at|date:"H:i" }}{% if entry.reason %}: {{ entry.reason }}{% endif %}</div>
+                </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+{% endtimezone %}
+{% endblock %}
+{% block scripts %}
+{% if can_hand_in %}
+<script src="{% static 'js/photo-upload.js' %}"></script>
+<script>
+    // Show the photo where it goes, then shrink it before it goes (photo-upload.js).
+    // Without this script the form still sends the photo as it is.
+    (() => {
+        const form = document.getElementById("hand-in");
+        const input = document.getElementById("photo");
+        const error = document.getElementById("hand-in-error");
+        const slot = document.getElementById("photo-slot") ?? document.querySelector(".snapshot.large");
+        let preview = null;
+        input.addEventListener("change", () => {
+            const file = input.files?.[0];
+            if (!file || !slot) return;
+            if (preview) URL.revokeObjectURL(preview);
+            preview = URL.createObjectURL(file);
+            const snapshot = document.createElement("div");
+            snapshot.className = "snapshot large";
+            const image = document.createElement("img");
+            image.src = preview;
+            image.alt = "The photo you picked";
+            snapshot.append(image);
+            for (const where of ["tl", "tr", "br", "bl"]) {
+                const corner = document.createElement("span");
+                corner.className = `corner ${where}`;
+                snapshot.append(corner);
+            }
+            slot.replaceWith(snapshot);
+            snapshot.id = "photo-slot";
+        });
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const file = input.files?.[0];
+            if (!file) return;
+            const button = form.querySelector("button[type=submit]");
+            button.disabled = true;
+            button.textContent = "Sending…";
+            error.classList.add("hidden");
+            const data = new FormData(form);
+            data.set("photo", await shrinkPhoto(file), "photo.jpg");
+            try {
+                const response = await fetch(form.action, {
+                    method: "POST", body: data, credentials: "same-origin",
+                    headers: {Accept: "application/json"},
+                    signal: AbortSignal.timeout?.(PHOTO_UPLOAD_TIMEOUT_MS),
+                });
+                const answer = await response.json().catch(() => ({}));
+                if (response.ok && answer.redirect) {
+                    location.assign(answer.redirect);
+                    return;
+                }
+                error.textContent = answer.error ?? `Sending failed (${response.status}). Please try again.`;
+            } catch (failure) {
+                error.textContent = "Sending failed: check your connection and try again.";
+            }
+            error.classList.remove("hidden");
+            button.disabled = false;
+            button.textContent = "📌 Tack it in";
+        });
+    })();
+</script>
+{% endif %}
+{% endblock %}

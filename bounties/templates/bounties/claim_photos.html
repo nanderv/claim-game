@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load tz %}
+{% comment %}
+The photos sent of bounties (views.claim_photos): a team's own, or for the
+helpdesk every team's with a choice of one. Each shows what came of it.
+{% endcomment %}
+{% block title %}Bounty photos · {{ game.name }}{% endblock %}
+{% block content %}
+{% timezone game.zoneinfo %}
+<div class="p-4 max-w-5xl w-full mx-auto flex flex-col gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <a href="{{ map_url }}" class="btn btn-sm">← Map</a>
+        <p class="text-sm opacity-70">{{ game.name }}</p>
+    </div>
+    <h1 class="text-2xl font-bold">
+        {% if role.team %}Your bounty photos{% elif team %}{{ team.name }}'s bounty photos{% else %}Every team's bounty photos{% endif %}
+    </h1>
+
+    {% if teams %}
+    <nav class="flex flex-wrap gap-2" aria-label="Whose photos">
+        <a href="?" class="btn btn-xs{% if not team %} btn-primary{% else %} btn-ghost{% endif %}">Every team</a>
+        {% for other in teams %}
+            <a href="?team={{ other.id }}" class="btn btn-xs{% if team.id == other.id %} btn-primary{% else %} btn-ghost{% endif %}">
+                <span class="inline-block w-2.5 h-2.5 rounded-full" style="background-color: {{ other.color }}"></span>{{ other.name }}
+            </a>
+        {% endfor %}
+    </nav>
+    {% endif %}
+
+    {% if claims %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {% for claim in claims %}
+        {# The event log links to a photo here by its id (static/js/event-log.js); the one linked to stands out. #}
+        <article id="claim-{{ claim.id }}" class="card bg-base-100 shadow scroll-mt-4 target:ring-4 target:ring-primary">
+            {% if claim.photo_id %}
+                <figure>
+                    <a href="{% url 'uploads.photo' game.id role.slug claim.photo_id %}" target="_blank" rel="noopener" class="block w-full">
+                        <img src="{% url 'uploads.thumbnail' game.id role.slug claim.photo_id %}" alt="Photo of {{ claim.bounty.name }}"
+                             loading="lazy" class="w-full aspect-[4/3] object-cover bg-base-200">
+                    </a>
+                </figure>
+            {% else %}
+                <div class="aspect-[4/3] flex items-center justify-center bg-base-200 text-sm opacity-60 rounded-t-box">
+                    The photo was removed after the game.
+                </div>
+            {% endif %}
+            <div class="card-body p-4 gap-1">
+                <h2 class="card-title text-base">{{ claim.bounty.name }}</h2>
+                {% if not role.team %}
+                    <p class="text-sm"><span class="inline-block w-2.5 h-2.5 rounded-full mr-1" style="background-color: {{ claim.team.color }}"></span>{{ claim.team.name }}</p>
+                {% endif %}
+                <p class="text-sm opacity-70">
+                    {{ claim.created_at|date:"D j M, H:i" }}{% if claim.user %} · {{ claim.user.get_username }}{% endif %}
+                </p>
+                {% if claim.note %}<p class="text-sm italic">“{{ claim.note }}”</p>{% endif %}
+                <div class="flex flex-wrap items-center gap-2 mt-1">
+                    {% if claim.status == "approved" %}
+                        <span class="badge badge-success">{% if claim.instant %}Won · checked{% elif not claim.resolved_by_id %}Won{% else %}Approved{% endif %}</span>
+                    {% elif claim.status == "rejected" %}
+                        <span class="badge badge-error">Rejected</span>
+                    {% elif claim.status == "undone" %}
+                        <span class="badge badge-error">Win undone</span>
+                    {% elif claim.instant %}
+                        <span class="badge badge-success badge-outline">Won · the helpdesk will check it</span>
+                    {% else %}
+                        <span class="badge badge-warning">Waiting for the helpdesk</span>
+                    {% endif %}
+                    {% if claim.coins and claim.status != "undone" and claim.status != "rejected" %}
+                        <span class="badge badge-ghost">+{{ claim.coins }}</span>
+                    {% endif %}
+                </div>
+                {% if claim.reason %}<p class="text-sm mt-1">{{ claim.reason }}</p>{% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+        <p class="opacity-70">{% if role.team %}Your team has not sent a photo of a bounty yet.{% else %}No photos of bounties yet.{% endif %}</p>
+    {% endif %}
+</div>
+{% endtimezone %}
+{% endblock %}

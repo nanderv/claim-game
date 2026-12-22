@@ -1,0 +1,6 @@
+{% load static %}{% comment %}A reward formula (game.forms.RewardWidget): static/js/reward-builder.js builds dropdowns around the hidden input, which holds the formula as JSON. Without a game to build them for (the admin's add form), the JSON itself.{% endcomment %}{% if widget.config %}<div data-reward-builder data-config="{{ widget.config }}">
+<input type="hidden" name="{{ widget.name }}" value="{{ widget.value }}"{% include "django/forms/widgets/attrs.html" %}>
+</div>
+{% if widget.with_scripts %}{% include "game/setup/route_point_map_scripts.html" %}
+<script src="{% static 'js/tag-select.js' %}"></script>
+<script src="{% static 'js/reward-builder.js' %}"></script>{% endif %}{% else %}<textarea name="{{ widget.name }}" rows="3" class="textarea w-full font-mono"{% include "django/forms/widgets/attrs.html" %}>{{ widget.value }}</textarea>{% endif %}

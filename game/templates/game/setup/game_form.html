@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% load tz %}
+{% block title %}{% if game %}{{ game.name }}{% else %}New game{% endif %} · Game setup{% endblock %}
+{% block content %}
+{{ form.media }}
+<style>
+    /* A setting that hangs under another (GameForm.TREE_DEPTH): indented, with a tree line on its left. */
+    .setting-branch {
+        margin-left: calc((var(--depth) - 1) * 1.25rem);
+        padding-left: 0.75rem;
+        border-left: 2px solid var(--color-base-300);
+    }
+    /* A section of the settings form: a line above it, heading beside the settings from md up. */
+    .settings-section {
+        display: grid;
+        gap: 0.5rem 2rem;
+        padding: 1.5rem;
+        border-top: 1px solid var(--color-base-300);
+    }
+    @media (min-width: 48rem) {
+        .settings-section { grid-template-columns: 13rem minmax(0, 1fr); }
+    }
+</style>
+<div class="p-4 max-w-5xl w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'game.setup.list' %}">Game setup</a></li>
+            <li>{% if game %}{{ game.name }}{% else %}New game{% endif %}</li>
+        </ul>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <h1 class="text-2xl font-bold">{% if game %}{{ game.name }}{% else %}New game{% endif %}</h1>
+        {% if game %}
+        <div class="flex flex-wrap gap-2">
+            <a href="{% url 'game.view' game.id %}" class="btn btn-sm">Open map</a>
+            <a href="{% url 'game.setup.vocabulary' game.id %}" class="btn btn-sm btn-ghost">Edit vocabulary</a>
+            <a href="{% url 'game.setup.map_settings' game.id %}" class="btn btn-sm btn-ghost">Map settings</a>
+            <a href="{% url 'game.setup.copy' game.id %}" class="btn btn-sm btn-ghost">Copy as new game</a>
+            {% if can_reset %}
+            <form method="post" action="{% url 'game.setup.reset' game.id %}" class="inline"
+                  onsubmit="return confirm('Reset the entire game? This removes every claim, position, dropped bounty, photo and event, puts every team back at its starting coins and makes all bounty drops pending again{% if not game.simulated %} (ones whose time has passed become drops by hand){% endif %}. It cannot be undone.')">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-error" title="Wipe everything that happened in this game; the setup stays">Reset game</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+
+    {# One column of sections, each split off by a line. On wide screens a section's heading sits beside its settings. #}
+    <form method="post" class="card bg-base-100 shadow" id="settings">
+        {% csrf_token %}
+        <div class="px-6 pt-6 pb-4">
+            <h2 class="card-title">Settings</h2>
+            {{ form.non_field_errors }}
+        </div>
+        {% for title, description, fields in form.sections %}
+            <section class="settings-section">
+                <div>
+                    <h3 class="font-semibold">{{ title }}</h3>
+                    <p class="text-sm opacity-70">{{ description }}</p>
+                </div>
+                <div class="min-w-0 max-w-xl">
+                    {% for field, depth in fields %}
+                        {% if depth %}<div class="setting-branch" style="--depth: {{ depth }}">{% endif %}
+                        {% if field.name == "helpdesk" %}
+                            <fieldset class="fieldset">
+                                <legend class="fieldset-legend">{{ field.label }}</legend>
+                                <input type="search" class="input input-sm w-full" placeholder="Filter people" aria-label="Filter helpdesk" data-filter="#id_helpdesk">
+                                {{ field }}
+                                <p class="label whitespace-normal">{{ field.help_text }}</p>
+                                {{ field.errors }}
+                            </fieldset>
+                        {% else %}
+                            {{ field.as_field_group }}
+                        {% endif %}
+                        {% if depth %}</div>{% endif %}
+                    {% endfor %}
+                </div>
+            </section>
+        {% endfor %}
+        {# Each feature's settings (game/features.py): the rest show only while it is on. #}
+        {% for title, feature_form in feature_forms %}
+            <section class="settings-section">
+                <div>
+                    <h3 class="font-semibold">{{ title }}</h3>
+                </div>
+                <div class="min-w-0 max-w-xl">
+                    {{ feature_form.non_field_errors }}
+                    {% for field in feature_form %}{{ field.as_field_group }}{% endfor %}
+                </div>
+            </section>
+        {% endfor %}
+        {# Stays in view at the bottom of the screen: the form is long. #}
+        <div class="sticky bottom-0 z-10 flex justify-end border-t border-base-300 bg-base-100 px-6 py-3 rounded-b-box">
+            <button type="submit" class="btn btn-primary">{% if game %}Save settings{% else %}Create game{% endif %}</button>
+        </div>
+    </form>
+
+    {% if game %}
+    <section class="card bg-base-100 shadow" id="map-version">
+        <div class="card-body gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="card-title">Map version</h2>
+                {% if perms.map.change_map %}<a href="{% url 'map.versions' game.map_id %}" class="btn btn-sm btn-ghost">Versions of {{ game.map.name }}</a>{% endif %}
+            </div>
+            <p>
+                Plays on <strong>{{ map_version.label }}</strong> of {{ game.map.name }}{% if map_version.note %} ({{ map_version.note }}){% endif %}.
+                {% if latest_map_version and latest_map_version != map_version %}
+                    The map's latest version is <strong>{{ latest_map_version.label }}</strong>.
+                {% else %}
+                    That is the map's latest version.
+                {% endif %}
+            </p>
+            {% if other_map_versions %}
+                {% if may_move_map_version %}
+                <form method="post" action="{% url 'game.setup.map_version' game.id %}" class="flex flex-wrap items-end gap-2"
+                      onsubmit="return confirm('Move this game to the version you picked?{% if game.simulated %} Claims and other places the game uses move along; the move is refused when the version lacks one of them.{% endif %}')">
+                    {% csrf_token %}
+                    <label class="fieldset p-0">
+                        <span class="fieldset-legend pb-1">Move to</span>
+                        <select name="number" class="select select-sm">
+                            {% for version in other_map_versions %}
+                                <option value="{{ version.number }}">{{ version.label }}{% if version == latest_map_version %} (latest){% endif %}{% if version.note %} · {{ version.note }}{% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <button type="submit" class="btn btn-sm btn-primary">Move game</button>
+                </form>
+                <p class="text-sm opacity-70">
+                    {% if game.simulated %}
+                        A simulated game takes its claims, helpdesk inbox items and bounties along to the same places in the
+                        other version. It cannot move to a version that lacks a place it uses.
+                    {% else %}
+                        A live game can move while it has not started yet. Once it starts it keeps its version.
+                    {% endif %}
+                </p>
+                {% else %}
+                <p class="text-sm opacity-70">This live game has started, so it keeps its map version.</p>
+                {% endif %}
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="card bg-base-100 shadow" id="teams">
+        <div class="card-body">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="card-title">Teams</h2>
+                <a href="{% url 'game.setup.team_create' game.id %}" class="btn btn-sm btn-primary">Add team</a>
+            </div>
+            {% if teams %}
+            <div class="overflow-x-auto">
+                <table class="table table-sm">
+                    <thead><tr><th>Team</th><th>Players</th><th>Coins</th><th></th></tr></thead>
+                    <tbody>
+                    {% for team in teams %}
+                        <tr>
+                            <td><span class="inline-block w-3 h-3 rounded-full align-middle mr-1" style="background: {{ team.color }}"></span>{{ team.name }}</td>
+                            <td>{{ team.users.all|join:", "|default:"—" }}</td>
+                            <td>{{ team.coins }}</td>
+                            <td class="text-right"><a href="{% url 'game.setup.team_edit' game.id team.id %}" class="btn btn-xs">Edit</a></td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+                <p class="opacity-70">No teams yet.</p>
+            {% endif %}
+        </div>
+    </section>
+
+    {% for section in feature_sections %}
+        {% include section.template with section=section %}
+    {% endfor %}
+    {% endif %}
+</div>
+{% include "game/setup/filter_script.html" %}
+{% endblock %}

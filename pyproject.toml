@@ -1,0 +1,22 @@
+# Tool configuration only; dependencies live in requirements.txt.
+[project]
+name = "claim-game"
+requires-python = ">=3.12"
+version = "0"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["*/migrations/*", "static/vendor"]
+
+[tool.ruff.lint]
+select = [
+    "E4", "E7", "E9",  # pycodestyle errors
+    "F",               # pyflakes
+    "I",               # import sorting
+    "UP",              # pyupgrade
+    "B",               # bugbear
+]
+ignore = [
+    "B905",            # zip() without strict=: too noisy for paired lists
+]

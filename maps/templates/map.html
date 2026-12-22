@@ -1,0 +1,8 @@
+{% extends 'map_page.html' %}
+
+{% block map_scripts %}
+    <script>
+        const config = JSON.parse(document.getElementById("page-config").textContent);
+        new MapView("map").load(config.mapDataUrl);
+    </script>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Invite not valid · Claim Game{% endblock %}
+{% block content %}
+<div class="flex justify-center p-4">
+    <div class="card bg-base-100 w-full max-w-sm shadow">
+        <div class="card-body">
+            <h2 class="card-title">This invite link no longer works</h2>
+            <p>
+                {% with status=invite.status %}
+                {% if status == "expired" %}It has expired.{% elif status == "used up" %}It has already been used.{% else %}It has been withdrawn.{% endif %}
+                {% endwith %}
+                Ask whoever sent it for a new one.
+            </p>
+            <div class="card-actions justify-end">
+                <a href="{% url 'login' %}" class="btn btn-ghost">Log in</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

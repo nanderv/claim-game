@@ -1,0 +1,5 @@
+{% comment %}
+All <input> widgets render through this template (text, password, email, number, date, file, checkbox, radio, ...).
+The daisyUI class depends on the input type; any class set on the widget in Python is kept.
+`input_type` (set by date.html, datetime.html and time.html) overrides the type, for a native picker.
+{% endcomment %}{% with type=input_type|default:widget.type %}<input type="{{ type }}" name="{{ widget.name }}"{% if widget.value != None %} value="{{ widget.value|stringformat:'s' }}"{% endif %}{% if type != "hidden" %} class="{% if type == 'checkbox' %}checkbox{% elif type == 'radio' %}radio{% elif type == 'file' %}file-input w-full{% elif type == 'range' %}range{% elif type == 'color' %}h-10 w-16 cursor-pointer rounded-field border border-base-content/20 bg-base-100 p-1{% else %}input w-full{% endif %}{% if widget.attrs.class %} {{ widget.attrs.class }}{% endif %}"{% elif widget.attrs.class %} class="{{ widget.attrs.class }}"{% endif %}{% include "django/forms/widgets/attrs_without_class.html" %}>{% endwith %}

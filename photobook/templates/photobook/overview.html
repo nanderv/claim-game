@@ -1,0 +1,58 @@
+{% extends "photobook/base.html" %}
+{% load tz %}
+{% block bar %}{% endblock %}
+{% block book %}
+{% timezone game.zoneinfo %}
+    <p class="ink-soft hand">{{ game.name }}</p>
+    <h1><span class="underline-hand">Every team's photo book</span></h1>
+
+    <div class="spread">
+        <section aria-labelledby="waiting">
+            <h2 id="waiting">Waiting for review{% if waiting %} ({{ waiting|length }}){% endif %}</h2>
+            {% if waiting %}
+            <div class="flex flex-col gap-6">
+                {% for entry in waiting %}
+                <article class="flex gap-4 items-start">
+                    <a href="{% url 'photobook.page' game.id role.slug entry.task_id %}?team={{ entry.team_id }}" class="snapshot w-32 sm:w-40 shrink-0">
+                        {% if entry.photo_id %}<img src="{% url 'uploads.thumbnail' game.id role.slug entry.photo_id %}" alt="{{ entry.team.name }}'s photo for {{ entry.task.title }}" loading="lazy">{% endif %}
+                        <span class="corner tl"></span><span class="corner tr"></span><span class="corner br"></span><span class="corner bl"></span>
+                    </a>
+                    <div class="flex-1 min-w-0">
+                        <p class="hand text-lg"><span class="team-dot" style="background-color: {{ entry.team.color }}"></span>{{ entry.team.name }}</p>
+                        <p class="hand">{{ entry.task.title }}</p>
+                        <p class="text-sm ink-soft">{{ entry.created_at|date:"H:i" }}{% if entry.note %} · “{{ entry.note }}”{% endif %}</p>
+                        {% if role.is_helpdesk %}
+                        <div class="flex flex-wrap gap-2 mt-2">
+                            <form method="post" action="{% url 'photobook.review' game.id role.slug entry.id 'approve' %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                <button type="submit" class="album-button green">✓ Approve</button>
+                            </form>
+                            <a class="album-button ghost" href="{% url 'photobook.page' game.id role.slug entry.task_id %}?team={{ entry.team_id }}">Look closer / reject</a>
+                        </div>
+                        {% endif %}
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% else %}
+                <p class="ink-soft hand">Nothing to review right now.</p>
+            {% endif %}
+        </section>
+
+        <aside class="label-glued" aria-labelledby="books">
+            <h2 id="books" class="hand">The teams' books</h2>
+            <table>
+                {% for row in teams %}
+                <tr>
+                    <td><a class="underline" href="{{ book_url }}?team={{ row.team.id }}">{{ row.team.name }}</a></td>
+                    <td class="coins">{{ row.approved }}/{{ total }}{% if row.waiting %} · {{ row.waiting }} ⏳{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td>No teams yet.</td></tr>
+                {% endfor %}
+            </table>
+        </aside>
+    </div>
+{% endtimezone %}
+{% endblock %}

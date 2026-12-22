@@ -1,0 +1,73 @@
+{% extends "photobook/base.html" %}
+{% block bar %}{% include "photobook/team_switch.html" %}{% endblock %}
+{% block book %}
+    <p class="ink-soft hand">Photo book of</p>
+    <h1><span class="team-dot" style="background-color: {{ team.color }}"></span><span class="underline-hand">{{ team.name }}</span></h1>
+    <p class="ink-soft mt-1">
+        {{ approved }} of {{ total }} photo{{ total|pluralize }} in the book{% if waiting %} · {{ waiting }} waiting for the helpdesk{% endif %}
+    </p>
+    {% if closed_reason %}<p class="mt-2 mark-waiting">{{ closed_reason }} You can look, but not hand in photos now.</p>{% endif %}
+
+    <div class="spread">
+        <section class="toc" aria-labelledby="contents">
+            <h2 id="contents">Contents</h2>
+            {% if pages %}
+            <ol>
+                {% for page in pages %}
+                <li>
+                    <a href="{% url 'photobook.page' game.id role.slug page.task.id %}{% if not is_own %}?team={{ team.id }}{% endif %}">
+                        <span class="toc-number">{{ page.number }}.</span>
+                        <span class="toc-title{% if page.done %} struck{% endif %}">{{ page.task.title }}</span>
+                        <span class="toc-leader" aria-hidden="true"></span>
+                        <span class="toc-mark">
+                            {% if page.done %}<span class="mark-done">✓{% if page.latest.coins %} {{ page.latest.coins }} 🪙{% endif %}</span>
+                            {% elif page.waiting %}<span class="mark-waiting">⏳ waiting</span>
+                            {% elif page.turned_down %}<span class="mark-down">✗ try again</span>
+                            {% else %}<span class="ink-soft">○</span>{% endif %}
+                        </span>
+                    </a>
+                </li>
+                {% endfor %}
+            </ol>
+            {% else %}
+                <p class="ink-soft hand">The book has no pages yet.</p>
+            {% endif %}
+        </section>
+
+        <aside class="label-glued" aria-labelledby="rewards">
+            <h2 id="rewards" class="hand">Rewards</h2>
+            <table>
+                {% for tier in tiers %}
+                <tr class="{% if tier.current %}now{% endif %}">
+                    <td class="{% if tier.passed %}struck{% endif %}">Photo{% if tier.last != tier.first %}s{% endif %} {{ tier.label }}</td>
+                    <td class="coins {% if tier.passed %}struck{% endif %}">{{ tier.text|default:"nothing" }}{% if tier.last != tier.first %} each{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </table>
+            <p class="fine">{% if is_own %}Your{% else %}Their{% endif %} next approved photo pays {{ next_reward }}.</p>
+        </aside>
+    </div>
+
+    {% if pages %}
+    <section class="slots" aria-label="Pages">
+        {% for page in pages %}
+        <a class="slot" href="{% url 'photobook.page' game.id role.slug page.task.id %}{% if not is_own %}?team={{ team.id }}{% endif %}">
+            {% if page.latest and page.latest.photo_id %}
+                <div class="snapshot{% if page.turned_down %} faded{% endif %}">
+                    <img src="{% url 'uploads.thumbnail' game.id role.slug page.latest.photo_id %}" alt="{{ team.name }}'s photo for {{ page.task.title }}" loading="lazy">
+                    <span class="corner tl"></span><span class="corner tr"></span><span class="corner br"></span><span class="corner bl"></span>
+                    {% if page.waiting %}<span class="stamp small stamp-waiting">Waiting</span>
+                    {% elif page.turned_down %}<span class="stamp small stamp-down">Try again</span>{% endif %}
+                </div>
+            {% else %}
+                <div class="empty-slot">
+                    <span class="plus" aria-hidden="true">+</span>
+                    <span>{% if page.latest %}photo removed{% else %}tack a photo here{% endif %}</span>
+                </div>
+            {% endif %}
+            <div class="slot-caption"><span class="ink-soft">{{ page.number }}.</span> <span class="{% if page.done %}struck{% endif %}">{{ page.task.title }}</span></div>
+        </a>
+        {% endfor %}
+    </section>
+    {% endif %}
+{% endblock %}

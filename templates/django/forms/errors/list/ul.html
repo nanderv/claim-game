@@ -1,0 +1,1 @@
+{% comment %}Error lists ({{ field.errors }}, {{ form.non_field_errors }}) in daisyUI's error colour; the id is what aria-describedby points at.{% endcomment %}{% if errors %}<ul class="{{ error_class }} text-error text-xs space-y-0.5"{% if errors.field_id %} id="{{ errors.field_id }}_error"{% endif %}>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}

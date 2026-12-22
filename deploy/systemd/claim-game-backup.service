@@ -1,0 +1,6 @@
+[Unit]
+Description=Back up the claim-game database
+
+[Service]
+Type=oneshot
+ExecStart=%h/claim-game/deploy/backup.sh daily

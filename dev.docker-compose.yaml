@@ -1,0 +1,22 @@
+services:
+  db:
+    # Plain Postgres: the app uses no PostGIS, and the postgis image is
+    # amd64-only, so it ran emulated (and slowly) on Apple Silicon.
+    image: postgres:18
+    env_file:
+      - default.env
+      - path: .env
+        required: false
+    ports:
+      # Only this machine: the development password is public.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

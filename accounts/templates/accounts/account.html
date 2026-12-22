@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Account · Claim Game{% endblock %}
+{% block content %}
+<div class="p-4 max-w-4xl">
+    <h1 class="text-2xl font-semibold">Account</h1>
+    <p class="mt-1">You're logged in as <strong>{{ user.get_username }}</strong>.</p>
+</div>
+<div class="flex flex-wrap items-start gap-4 px-4 pb-4">
+    <div class="card bg-base-100 w-full max-w-md shadow">
+        <div class="card-body">
+            <h2 class="card-title">Discord</h2>
+            {% if discord %}
+                <p>Linked to <strong>{{ discord.display_name }}</strong>{% if discord.global_name %} ({{ discord.username }}){% endif %}.
+                    You can log in with Discord.</p>
+                {% with servers=discord.servers.all %}
+                    {% if servers %}
+                        <p class="text-sm opacity-70">In {{ servers|join:", " }} when you last logged in with Discord.</p>
+                    {% else %}
+                        <div role="alert" class="alert alert-warning alert-soft">
+                            <span>You're not in a Discord server that may log in here, so logging in with Discord won't work.</span>
+                        </div>
+                    {% endif %}
+                {% endwith %}
+                <div class="card-actions justify-end">
+                    {% if user.has_usable_password %}
+                        <form method="post" action="{% url 'discord.unlink' %}">{% csrf_token %}
+                            <button type="submit" class="btn btn-ghost">Unlink</button>
+                        </form>
+                    {% else %}
+                        <span class="text-sm opacity-70 self-center">Set a password to be able to unlink Discord.</span>
+                    {% endif %}
+                </div>
+            {% elif discord_login_enabled %}
+                <p>Link your Discord account to log in with Discord instead of your password.</p>
+                <div class="card-actions justify-end">
+                    <a href="{% url 'discord.login' %}" class="btn btn-primary">Link Discord</a>
+                </div>
+            {% else %}
+                <p class="opacity-70">Logging in with Discord is not set up on this site.</p>
+            {% endif %}
+        </div>
+    </div>
+    <div class="card bg-base-100 w-full max-w-md shadow">
+        <div class="card-body">
+            <h2 class="card-title">Password</h2>
+            {% if user.has_usable_password %}
+                <p>You can log in with your username and password.</p>
+                <div class="card-actions justify-end">
+                    <a href="{% url 'password_change' %}" class="btn">Change password</a>
+                </div>
+            {% else %}
+                <p>You have no password yet; you log in with Discord. Set one to also log in without Discord.</p>
+                <div class="card-actions justify-end">
+                    <a href="{% url 'account.set_password' %}" class="btn btn-primary">Set password</a>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

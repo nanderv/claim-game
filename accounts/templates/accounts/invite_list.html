@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Invites · Claim Game{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-start gap-4 p-4">
+    <div class="card bg-base-100 w-full max-w-sm shadow">
+        <form method="post" class="card-body">
+            <h2 class="card-title">New invite link</h2>
+            <p>Anyone with the link can create an account. Paste it in Discord or send it to someone.</p>
+            {% csrf_token %}
+            {{ form }}
+            <div class="card-actions justify-end mt-2">
+                <button type="submit" class="btn btn-primary">Create link</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="card bg-base-100 flex-1 min-w-80 shadow">
+        <div class="card-body">
+            <h2 class="card-title">Invite links</h2>
+            {% if invites %}
+            <div class="overflow-x-auto">
+                <table class="table table-sm">
+                    <thead>
+                    <tr><th>For</th><th>Link</th><th>Used</th><th>Expires</th><th>Status</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                    {% for row in invites %}
+                        {% with invite=row.invite %}
+                        <tr {% if new_id == invite.pk|stringformat:"d" %}class="bg-accent/20"{% endif %}>
+                            <td>{{ invite.note|default:"—" }}<div class="opacity-60 text-xs">by {{ invite.created_by|default:"?" }}</div></td>
+                            <td>
+                                {% if invite.is_usable %}
+                                <div class="join">
+                                    <input class="input input-sm join-item w-56" readonly value="{{ row.url }}" aria-label="Invite link" onfocus="this.select()">
+                                    <button type="button" class="btn btn-sm join-item" data-copy="{{ row.url }}">Copy</button>
+                                </div>
+                                {% else %}<span class="opacity-60">—</span>{% endif %}
+                            </td>
+                            <td title="{{ invite.used_by.all|join:', ' }}">{{ invite.uses }} / {{ invite.max_uses }}</td>
+                            <td>{{ invite.expires_at|date:"Y-m-d H:i" }}</td>
+                            <td>
+                                {% with status=invite.status %}
+                                <span class="badge badge-sm {% if status == 'active' %}badge-success{% else %}badge-ghost{% endif %}">{{ status }}</span>
+                                {% endwith %}
+                            </td>
+                            <td>
+                                {% if invite.is_usable %}
+                                <form method="post" action="{% url 'invite.revoke' invite.pk %}">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-ghost btn-xs">Revoke</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endwith %}
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+                <p class="opacity-60">No invite links yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+<script>
+    document.querySelectorAll("[data-copy]").forEach((button) => {
+        button.addEventListener("click", async () => {
+            const input = button.previousElementSibling;
+            try {
+                await navigator.clipboard.writeText(button.dataset.copy);
+            } catch {
+                // No clipboard API (e.g. plain http): select the text so Ctrl+C works.
+                input.select();
+                document.execCommand("copy");
+            }
+            button.textContent = "Copied!";
+            setTimeout(() => { button.textContent = "Copy"; }, 1500);
+        });
+    });
+</script>
+{% endblock %}

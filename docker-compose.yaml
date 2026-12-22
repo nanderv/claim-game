@@ -1,0 +1,156 @@
+services:
+  db:
+    image: postgis/postgis:18-3.7
+    platform: linux/amd64
+    restart: unless-stopped
+    env_file:
+      - default.env
+      - path: .env
+        required: false
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Runs the database migrations once, then exits. Everything that uses the
+  # database's tables waits for it, so nothing starts against a schema that
+  # is not there yet. deploy/update.sh runs it before recreating the others.
+  migrate:
+    build:
+      context: .
+      target: app
+    restart: "no"
+    env_file:
+      - default.env
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_HOST: db
+      DJANGO_DEBUG: "False"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: python manage.py migrate --noinput
+
+  # Gives the media volume to the app's user once, then exits. The app runs
+  # unprivileged and writes the photos players upload there, but rootless
+  # podman creates the volume owned by root, whatever the image's folder is
+  # owned by. deploy/update.sh runs it before recreating the app.
+  media-permissions:
+    build:
+      context: .
+      target: app
+    restart: "no"
+    user: root
+    volumes:
+      - media:/app/media
+    command: chown app /app/media
+
+  app:
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    env_file:
+      - default.env
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_HOST: db
+      DJANGO_DEBUG: "False"
+      # The eventer reaches the app as http://app:8000, so "app" must always be
+      # allowed. Add your server's hostname or IP via DJANGO_ALLOWED_HOSTS in .env.
+      DJANGO_ALLOWED_HOSTS: app,${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      # Caddy sends the uploaded photos once the app allowed it (uploads/views.py).
+      MEDIA_SENDFILE: "True"
+    volumes:
+      # Photos players upload (uploads/), also mounted in caddy.
+      - media:/app/media
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      media-permissions:
+        condition: service_completed_successfully
+    command: gunicorn claim_game.wsgi:application --bind 0.0.0.0:8000 --workers 3 --threads 4 --access-logfile -
+    expose:
+      - "8000"
+
+  # Takes in players' live locations from Telegram (telegram_bot app). Idles
+  # until TELEGRAM_BOT_TOKEN is set in .env; see deploy/README.md.
+  bot:
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    env_file:
+      - default.env
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_HOST: db
+      DJANGO_DEBUG: "False"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: python manage.py run_telegram_bot --idle-without-token
+
+  # Runs scheduled bounty drops (game.BountyDrop) when their time comes.
+  drops:
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    env_file:
+      - default.env
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_HOST: db
+      DJANGO_DEBUG: "False"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: python manage.py run_bounty_drops
+
+  eventer:
+    build: ./eventer
+    restart: unless-stopped
+    # Reads POSTGRES_* and EVENTER_SECRET from the same files as the app.
+    env_file:
+      - default.env
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_HOST: db
+    depends_on:
+      db:
+        condition: service_healthy
+
+  caddy:
+    build:
+      context: .
+      target: caddy
+    restart: unless-stopped
+    depends_on:
+      - app
+      - eventer
+    environment:
+      APP_UPSTREAM: app:8000
+      EVENTER_UPSTREAM: eventer:8282
+      STATIC_DIR: /srv/static
+      MEDIA_DIR: /srv/media
+    ports:
+      - "2020:2020"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - media:/srv/media:ro
+
+volumes:
+  postgres_data:
+  media:
+  caddy_data:
+  caddy_config:

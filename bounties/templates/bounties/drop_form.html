@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Bounty drop · {{ game.name }}{% endblock %}
+{% block content %}
+{{ form.media }}
+<div class="p-4 max-w-lg w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'game.setup.list' %}">Game setup</a></li>
+            <li><a href="{% url 'game.setup.edit' game.id %}#drops">{{ game.name }}</a></li>
+            <li>{% if drop %}Bounty drop{% else %}New bounty drop{% endif %}</li>
+        </ul>
+    </div>
+    <form method="post" class="card bg-base-100 shadow">
+        <div class="card-body">
+            <h1 class="card-title">{% if drop %}Bounty drop{% else %}New bounty drop{% endif %}</h1>
+            <p class="text-sm opacity-70">
+                A drop makes bounties of the map's landmarks (only of the categories it names, if any). It
+                spawns them in rounds: each round every big zone that may still get one gets one,
+                until X bounties have spawned. Times are in the game's local time ({{ game.zoneinfo.key }}).
+                Leave the date and time empty to only drop it by hand.
+            </p>
+            {% csrf_token %}
+            {{ form }}
+            <div class="card-actions justify-between mt-2">
+                <a href="{% url 'game.setup.edit' game.id %}#drops" class="btn btn-ghost">Cancel</a>
+                <button type="submit" class="btn btn-primary">{% if drop %}Save drop{% else %}Add drop{% endif %}</button>
+            </div>
+        </div>
+    </form>
+    {% if drop %}
+    <form method="post" action="{% url 'bounties.setup.drop_delete' game.id drop.id %}"
+          onsubmit="return confirm('Delete this bounty drop?')">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-error btn-outline btn-sm">Delete drop</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

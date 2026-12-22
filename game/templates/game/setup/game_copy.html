@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Copy {{ source.name }} · Game setup{% endblock %}
+{% block content %}
+<div class="p-4 max-w-lg w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'game.setup.list' %}">Game setup</a></li>
+            <li><a href="{% url 'game.setup.edit' source.id %}">{{ source.name }}</a></li>
+            <li>Copy</li>
+        </ul>
+    </div>
+    <form method="post" class="card bg-base-100 shadow">
+        <div class="card-body">
+            <h1 class="card-title">Copy “{{ source.name }}”</h1>
+            <p class="text-sm">
+                The new game gets the map and every setting. It runs on schedule but has no start or end time,
+                so players cannot play it until you schedule it. Nothing that happened in “{{ source.name }}”
+                (claims, positions, bounties, coins) is copied.
+            </p>
+            <p class="text-sm opacity-70">
+                {{ team_count }} team{{ team_count|pluralize }}, {{ player_count }} player{{ player_count|pluralize }},
+                {{ helpdesk_count }} on the helpdesk.
+            </p>
+            {% csrf_token %}
+            {{ form }}
+            <div class="card-actions justify-between mt-2">
+                <a href="{% url 'game.setup.edit' source.id %}" class="btn btn-ghost">Cancel</a>
+                <button type="submit" class="btn btn-primary">Create copy</button>
+            </div>
+        </div>
+    </form>
+</div>
+{% endblock %}

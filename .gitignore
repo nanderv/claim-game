@@ -1,0 +1,17 @@
+.idea
+.env
+db.sqlite3
+*.pyc
+__pycache__/
+.venv
+node_modules/
+staticfiles/
+# Photos players uploaded (MEDIA_ROOT)
+/media/
+
+# Build date written by the Dockerfile
+/VERSION
+
+# Claude Code
+.claude/worktrees/
+.claude/settings.local.json

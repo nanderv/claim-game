@@ -1,0 +1,13 @@
+{% extends 'errors/base_error.html' %}
+{% block heading %}Not allowed{% endblock %}
+{% block code %}403{% endblock %}
+{% block heading_text %}You can't go here{% endblock %}
+{% block message %}{% if user.is_authenticated %}Your account doesn't have access to this page. If you think it should, ask the game organiser.{% else %}This page is only for players who are logged in.{% endif %}{% endblock %}
+{% block actions %}
+    {% if not user.is_authenticated %}
+        <a href="{% url 'login' %}?next={{ request.path|urlencode }}" class="btn btn-primary">Log in</a>
+        <a href="{% url 'home' %}" class="btn btn-ghost">Back to home</a>
+    {% else %}
+        {{ block.super }}
+    {% endif %}
+{% endblock %}

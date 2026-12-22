@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% load static %}
+{% comment %}
+Shared page shell for anything showing a Leaflet map. Pages extend this,
+set `config` in the view (passed to the scripts as JSON) and add their
+own scripts in `map_scripts`.
+{% endcomment %}
+
+{% block head %}
+    {# Served from here, not a CDN: a game should not stop when unpkg does. #}
+    <link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}"/>
+    <script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+    <script src="{% static 'vendor/leaflet-semicircle/Semicircle.js' %}"></script>
+    {{ map_tiles|json_script:"map-tiles" }}
+    <script src="{% static 'js/map.js' %}"></script>
+    {# dvh: the visible height. On phones 100vh includes the part under the browser's toolbars, which hid the map's bottom. #}
+    <style>#map { height: calc(100vh - 4rem); height: calc(100dvh - 4rem); }</style>
+    {# Clicks just next to a bounty or team icon still hit it instead of the zone underneath (HIT_MARGIN in map.js). #}
+    <style>.hit-margin::after { content: ""; position: absolute; inset: -10px; }</style>
+    {# Route point numbers (MapView, route_point_labels): centred on the circle, white with a dark outline to read on any team colour. #}
+    <style>
+        .route-point-label { width: 0; height: 0; }
+        .route-point-label span {
+            position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
+            font: 700 13px/1 system-ui, sans-serif; color: #fff;
+            text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000;
+        }
+        {# Claim numbers in winner takes all (MapView.setClaimNumbersShown): one per pie slice. #}
+        .route-point-label.claim-number span { font-size: 11px; }
+    </style>
+{% endblock %}
+
+{% block content %}
+    {# Pages may put more around the map (the game page: its views beside it). #}
+    {% block map_area %}<div id="map"></div>{% endblock %}
+    {{ config|json_script:"page-config" }}
+    {% block map_scripts %}{% endblock %}
+{% endblock %}

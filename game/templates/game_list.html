@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="grid gap-4 p-4 grid-cols-[repeat(auto-fill,minmax(min(22rem,100%),1fr))]">
+{% for game in games %}
+<div class="card card-dash bg-base-100 min-w-0">
+  <div class="card-body min-w-0">
+    <h2 class="card-title flex-wrap"><span class="min-w-0 [overflow-wrap:anywhere]">{{ game.name }}</span>{% if game.simulated %} <div class="badge badge-secondary">Simulated</div>{% endif %}</h2>
+    <p class="[overflow-wrap:anywhere]">{{ game.description }}</p>
+    {% include "game/schedule.html" %}
+    <div class="card-actions justify-end">
+      {% if perms.game.change_game %}<a href="{% url "game.setup.edit" game.id %}" class="btn btn-ghost">Set up</a>{% endif %}
+      <a href="{% url "game.view" game.id %}" class="btn btn-primary">To Map</a>
+    </div>
+  </div>
+</div>
+{% endfor %}
+</div>
+{% if perms.game.change_game %}
+    <div class="m-4"><a href="{% url 'game.setup.create' %}" class="btn btn-ghost">New game</a></div>
+{% endif %}
+
+{% endblock %}

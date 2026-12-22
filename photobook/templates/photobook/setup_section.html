@@ -1,0 +1,32 @@
+<section class="card bg-base-100 shadow" id="photobook">
+    <div class="card-body">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="card-title">Photo book</h2>
+            <a href="{% url 'photobook.setup.task_create' game.id %}" class="btn btn-sm btn-primary">Add page</a>
+        </div>
+        <p class="text-sm opacity-70">
+            Every team fills a book of its own: one photo per page, which the helpdesk approves or rejects.
+            Approved photos pay by the reward tiers in the settings above
+            ({{ section.settings.reward_tiers|length }} tier{{ section.settings.reward_tiers|length|pluralize }}).
+            Teams never see each other's books.
+        </p>
+        {% if section.tasks %}
+        <div class="overflow-x-auto">
+            <table class="table table-sm">
+                <thead><tr><th>Page</th><th>Photo of</th><th></th></tr></thead>
+                <tbody>
+                {% for task in section.tasks %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>{{ task.title }}{% if task.description %}<div class="text-xs opacity-70">{{ task.description|truncatechars:80 }}</div>{% endif %}</td>
+                        <td class="text-right"><a href="{% url 'photobook.setup.task_edit' game.id task.id %}" class="btn btn-xs">Edit</a></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+            <p class="opacity-70">No pages yet: teams see no photo book until it has one.</p>
+        {% endif %}
+    </div>
+</section>

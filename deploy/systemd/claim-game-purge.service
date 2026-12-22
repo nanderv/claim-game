@@ -1,0 +1,8 @@
+[Unit]
+Description=Delete players' location history (after 7 days) and photos (after 60 days) of ended claim-game games
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/claim-game
+ExecStart=/usr/bin/podman compose -f docker-compose.yaml exec -T app python manage.py purge_location_history --days 7
+ExecStart=/usr/bin/podman compose -f docker-compose.yaml exec -T app python manage.py purge_photos --days 60

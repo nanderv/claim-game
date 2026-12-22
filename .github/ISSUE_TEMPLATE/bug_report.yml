@@ -1,0 +1,25 @@
+name: Bug report
+description: Something in the game does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it happen?
+      placeholder: "1. Start a game with ...\n2. Claim ...\n3. ..."
+  - type: input
+    id: role
+    attributes:
+      label: Your role
+      description: Player, game organiser, helpdesk, spectator, admin?
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in the menu (build date), or the commit you run.

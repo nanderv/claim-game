@@ -1,0 +1,11 @@
+[Unit]
+Description=Pull claim-game and redeploy if changed
+
+[Service]
+Type=oneshot
+ExecStart=%h/claim-game/deploy/update.sh
+# Containers (re)started by update.sh can end up with their conmon processes in
+# this service's cgroup. By default systemd kills everything left in the cgroup
+# once the script exits, taking the containers down with it. Only stop the
+# script itself.
+KillMode=process

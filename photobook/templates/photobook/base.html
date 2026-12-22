@@ -1,0 +1,240 @@
+{% extends "base.html" %}
+{% comment %}
+The photo book's pages look like an old photo album: black card pages behind a
+leather cover, white-pencil handwriting, and photos held in by photo corners.
+The look is in this file only (plain CSS under .album), so it stays out of the
+rest of the site. It is one column on a phone; wider screens get room for two.
+{% endcomment %}
+{% block title %}Photo book · {{ game.name }}{% endblock %}
+{% block head %}
+<style>
+    .album-desk {
+        --cover: #4b3122;
+        --cover-dark: #2e1d13;
+        --paper: #1f1d1a;
+        --ink: #f1e9d6;
+        --ink-soft: rgba(241, 233, 214, .72);
+        --pencil-gold: #e0bb62;
+        --pencil-red: #f08a75;
+        --pencil-green: #9fd39a;
+        --corner: #b8955a;
+        --hand: "Segoe Print", "Bradley Hand", "Chalkboard SE", "Marker Felt", "Comic Sans MS", cursive;
+        --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        background:
+            radial-gradient(circle at 20% 0%, rgba(255, 255, 255, .06), transparent 60%),
+            repeating-linear-gradient(95deg, #6d4a33 0 14px, #684630 14px 22px, #70503a 22px 40px);
+        min-height: calc(100dvh - 4rem);
+        padding: 1rem .75rem 2.5rem;
+    }
+    .album-bar {
+        max-width: 64rem; margin: 0 auto .75rem; display: flex; flex-wrap: wrap; gap: .5rem;
+        align-items: center; justify-content: space-between; color: #f8efe0;
+    }
+    .album-bar a, .album-bar select { font-family: var(--serif); }
+    .album-bar select { color: #2a2118; background-color: #f7f3ea; }
+    .album-bar .btn-ghost { color: inherit; }
+    .album {
+        max-width: 64rem; margin: 0 auto;
+        background: linear-gradient(135deg, var(--cover), var(--cover-dark));
+        border-radius: 14px 18px 18px 14px; padding: 12px 12px 12px 10px;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, .45), inset 0 0 0 2px rgba(255, 255, 255, .06);
+    }
+    .album-page {
+        position: relative; color: var(--ink); font-family: var(--serif);
+        background-color: var(--paper);
+        /* Card paper: a faint grain and a little light from the top left. */
+        background-image:
+            radial-gradient(circle at 10% 0%, rgba(255, 255, 255, .07), transparent 55%),
+            repeating-linear-gradient(0deg, rgba(255, 255, 255, .018) 0 1px, transparent 1px 3px),
+            repeating-linear-gradient(90deg, rgba(0, 0, 0, .12) 0 1px, transparent 1px 4px);
+        border-radius: 6px 10px 10px 6px;
+        padding: 1.25rem 1rem 1.75rem 2.6rem;
+        box-shadow: inset 8px 0 14px rgba(0, 0, 0, .55);
+        min-height: 60vh;
+    }
+    /* The binding: holes punched down the left edge, with the cord through them. */
+    .album-page::before {
+        content: ""; position: absolute; left: .6rem; top: 1rem; bottom: 1rem; width: 12px;
+        background: radial-gradient(circle, #0b0a09 4px, rgba(255, 255, 255, .15) 5px, transparent 6px) 0 0 / 12px 42px repeat-y;
+    }
+    .hand { font-family: var(--hand); letter-spacing: .01em; }
+    .album-page h1 { font-family: var(--hand); font-size: clamp(1.6rem, 5vw, 2.3rem); line-height: 1.15; }
+    .album-page h2 { font-family: var(--hand); font-size: 1.35rem; margin-bottom: .4rem; }
+    .album-page a { color: inherit; }
+    .ink-soft { color: var(--ink-soft); }
+    .underline-hand {
+        background: linear-gradient(transparent 88%, rgba(224, 187, 98, .7) 88%, rgba(224, 187, 98, .7) 96%, transparent 96%);
+    }
+    /* Crossed out with a pencil: what the team has done. */
+    .struck { text-decoration: line-through; text-decoration-color: var(--pencil-gold); text-decoration-thickness: 2px; }
+    .struck-red { text-decoration: line-through; text-decoration-color: var(--pencil-red); text-decoration-thickness: 2px; }
+
+    .spread { display: grid; gap: 1.5rem; margin-top: 1rem; }
+    @media (min-width: 48rem) { .spread { grid-template-columns: 1.6fr 1fr; align-items: start; } }
+
+    /* Contents: handwritten lines with dotted leaders to the mark. */
+    .toc ol { list-style: none; margin: 0; padding: 0; }
+    .toc li a {
+        display: flex; align-items: baseline; gap: .4rem; padding: .35rem 0; font-family: var(--hand);
+        font-size: 1.05rem; text-decoration: none;
+    }
+    .toc li a:hover .toc-title, .toc li a:focus-visible .toc-title { color: var(--pencil-gold); }
+    .toc-number { min-width: 1.8em; color: var(--ink-soft); }
+    .toc-leader { flex: 1; border-bottom: 2px dotted rgba(241, 233, 214, .25); transform: translateY(-.3em); min-width: 1rem; }
+    .toc-mark { white-space: nowrap; font-size: .95rem; }
+    .mark-done { color: var(--pencil-green); }
+    .mark-waiting { color: var(--pencil-gold); }
+    .mark-down { color: var(--pencil-red); }
+
+    /* A label glued in: the rewards, on cream paper. */
+    .label-glued {
+        background: #efe4c8; color: #3a2c1c; padding: 1rem 1.1rem 1.1rem; border-radius: 2px;
+        transform: rotate(-1.4deg); box-shadow: 0 6px 14px rgba(0, 0, 0, .5);
+    }
+    .label-glued h2 { color: #3a2c1c; }
+    /* Ruled only where the rows are, one rule per line of text, so the writing sits on the
+       rules: lines drawn over the whole label ran through the text under the table. */
+    .label-glued table {
+        width: 100%; font-family: var(--hand); border-collapse: collapse;
+        background-image: repeating-linear-gradient(180deg, transparent 0 calc(1.6rem - 1px),
+            rgba(58, 44, 28, .18) calc(1.6rem - 1px) 1.6rem);
+    }
+    .label-glued td { padding: 0; line-height: 1.6rem; vertical-align: bottom; }
+    .label-glued .coins { text-align: right; white-space: nowrap; }
+    .label-glued .now td { color: #8a2f1c; font-weight: 700; }
+    .label-glued .struck { text-decoration-color: #b33a22; }
+    .label-glued .fine { font-family: var(--serif); font-size: .8rem; opacity: .75; margin-top: .5rem; }
+
+    /* Photos tacked in: a white border, held by four corners. */
+    .slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 1rem; margin-top: 2rem; }
+    @media (min-width: 40rem) { .slots { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (min-width: 60rem) { .slots { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .slot { display: block; text-decoration: none; text-align: center; }
+    .slot:nth-child(3n+1) .snapshot { transform: rotate(-1.6deg); }
+    .slot:nth-child(3n+2) .snapshot { transform: rotate(1.2deg); }
+    .slot:nth-child(3n) .snapshot { transform: rotate(-.5deg); }
+    .slot:hover .snapshot, .slot:focus-visible .snapshot { transform: rotate(0) scale(1.03); }
+    .slot-caption { font-family: var(--hand); margin-top: .55rem; font-size: .95rem; line-height: 1.2; overflow-wrap: anywhere; }
+
+    .snapshot {
+        position: relative; background: #f7f3ea; padding: 6px 6px 6px; box-shadow: 0 6px 12px rgba(0, 0, 0, .55);
+        transition: transform .15s ease;
+    }
+    .snapshot img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #ccc; }
+    .snapshot.large img { aspect-ratio: auto; max-height: 70vh; object-fit: contain; }
+    .snapshot.large { padding: 10px 10px 12px; }
+    .snapshot .corner { position: absolute; width: 22px; height: 22px; pointer-events: none; }
+    .snapshot .corner::before {
+        content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, var(--corner) 50%, transparent 50%);
+        filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .5));
+    }
+    .snapshot .corner.tl { top: -5px; left: -5px; }
+    .snapshot .corner.tr { top: -5px; right: -5px; transform: rotate(90deg); }
+    .snapshot .corner.br { bottom: -5px; right: -5px; transform: rotate(180deg); }
+    .snapshot .corner.bl { bottom: -5px; left: -5px; transform: rotate(270deg); }
+    .snapshot.faded img { filter: grayscale(.85) brightness(.75); }
+
+    /* An empty place, waiting for a photo. */
+    .empty-slot {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem;
+        aspect-ratio: 4 / 3; border: 2px dashed rgba(241, 233, 214, .35); border-radius: 3px; color: var(--ink-soft);
+        font-family: var(--hand); padding: .5rem;
+    }
+    .empty-slot .plus { font-size: 1.8rem; line-height: 1; }
+    .empty-slot.large { aspect-ratio: auto; min-height: 14rem; }
+
+    /* A rubber stamp on the bottom edge of the print, out of the way of what the photo shows:
+       approved, waiting, or not accepted. */
+    .stamp {
+        position: absolute; left: 50%; bottom: 0; transform: translate(-50%, 45%) rotate(-4deg);
+        border: 3px solid currentColor; border-radius: 6px; padding: .15rem .6rem; font: 800 .95rem/1.2 var(--serif);
+        letter-spacing: .08em; text-transform: uppercase; background: rgba(247, 243, 234, .82); white-space: nowrap;
+    }
+    /* On a thumbnail it stays inside the print, clear of the caption under it. */
+    .stamp.small { font-size: .7rem; border-width: 2px; padding: .1rem .35rem; bottom: 10px; transform: translateX(-50%) rotate(-4deg); }
+    .stamp-done { color: #2f7a35; }
+    .stamp-waiting { color: #9a6b00; }
+    .stamp-down { color: #b3261e; }
+
+    .album-nav { display: flex; justify-content: space-between; gap: .5rem; font-family: var(--hand); flex-wrap: wrap; }
+    .album-nav a { text-decoration: none; }
+    .album-nav a:hover { color: var(--pencil-gold); }
+
+    .album-form { background: rgba(255, 255, 255, .05); border: 1px solid rgba(241, 233, 214, .2); border-radius: 8px; padding: 1rem; }
+    .album-form label { display: block; font-family: var(--hand); margin-bottom: .25rem; }
+    .album-form input[type=text], .album-form input[type=file] {
+        width: 100%; color: #2a2118; background: #f7f3ea; border-radius: 6px; padding: .45rem .6rem; font-family: var(--serif);
+    }
+    .album-form input[type=file] { padding: .35rem; }
+    .album-button {
+        display: inline-flex; align-items: center; gap: .35rem; font-family: var(--hand); font-size: 1.05rem;
+        background: var(--pencil-gold); color: #2a1c0e; border-radius: 999px; padding: .45rem 1.1rem; border: 0;
+        box-shadow: 0 3px 0 #8a6a2a; cursor: pointer;
+    }
+    .album-button:active { transform: translateY(2px); box-shadow: 0 1px 0 #8a6a2a; }
+    .album-button[disabled] { opacity: .6; cursor: progress; }
+    .album-button.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 2px rgba(241, 233, 214, .45); }
+    .album-button.red { background: var(--pencil-red); box-shadow: 0 3px 0 #8f3c2c; }
+    .album-button.green { background: var(--pencil-green); box-shadow: 0 3px 0 #4b7a47; }
+    .team-dot { display: inline-block; width: .8em; height: .8em; border-radius: 999px; vertical-align: baseline; margin-right: .3em; box-shadow: 0 0 0 2px rgba(255, 255, 255, .5); }
+    /* Messages ("Your photo is in the book", ...): notes pinned over the album, taking no room
+       in it, that go by themselves after a while (errors stay until closed). */
+    .album-notes {
+        position: fixed; z-index: 1200; top: 4.75rem; left: 50%; transform: translateX(-50%);
+        width: min(28rem, calc(100vw - 2rem)); display: flex; flex-direction: column; gap: .6rem; pointer-events: none;
+    }
+    .album-note {
+        pointer-events: auto; cursor: pointer; position: relative; display: flex; gap: .6rem; align-items: flex-start;
+        background: #f6eccf; color: #3a2c1c; padding: .75rem .9rem .75rem 1rem; border-radius: 2px;
+        border-left: 6px solid #2f7a35; box-shadow: 0 8px 18px rgba(0, 0, 0, .45);
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; transform: rotate(-.6deg);
+        transition: opacity .4s ease, transform .4s ease;
+    }
+    .album-note.error { border-left-color: #b3261e; }
+    .album-note.warning { border-left-color: #c58a00; }
+    .album-note.info { border-left-color: #5a7d9a; }
+    .album-note.gone { opacity: 0; transform: translateY(-.75rem) rotate(-.6deg); }
+    .album-note p { flex: 1; margin: 0; }
+    .album-note button { background: none; border: 0; font-size: 1.2rem; line-height: 1; cursor: pointer; color: inherit; opacity: .6; }
+    .album-note button:hover { opacity: 1; }
+</style>
+{% endblock %}
+{% block messages %}
+{% if messages %}
+    <div class="album-notes" aria-live="polite">
+        {% for message in messages %}
+            <div class="album-note {{ message.tags }}" role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}"
+                 title="Click to close">
+                <p>{{ message }}</p>
+                <button type="button" aria-label="Close">×</button>
+            </div>
+        {% endfor %}
+    </div>
+    <script>
+        // A click anywhere on a note closes it. Notes also go by themselves after a while;
+        // an error stays until it is closed.
+        const closeNote = (note) => {
+            note.classList.add("gone");
+            setTimeout(() => note.remove(), 400);
+        };
+        document.querySelectorAll(".album-note").forEach((note, index) => {
+            note.addEventListener("click", () => closeNote(note));
+            if (!note.classList.contains("error")) setTimeout(() => closeNote(note), 5000 + index * 1000);
+        });
+    </script>
+{% endif %}
+{% endblock %}
+{% block content %}
+<div class="album-desk">
+    <div class="album-bar">
+        <a href="{{ back_url|default:map_url }}" class="btn btn-sm">← {{ back_label|default:"Map" }}</a>
+        {% block bar %}{% endblock %}
+    </div>
+    <div class="album">
+        <div class="album-page">
+            {% block book %}{% endblock %}
+        </div>
+    </div>
+</div>
+{% block scripts %}{% endblock %}
+{% endblock %}

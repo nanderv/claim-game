@@ -1,0 +1,5 @@
+{% extends 'errors/base_error.html' %}
+{% block heading %}Bad request{% endblock %}
+{% block code %}400{% endblock %}
+{% block heading_text %}That request didn't make sense{% endblock %}
+{% block message %}Something in the request was missing or malformed, so we couldn't handle it. Go back and try again, or reload the page you came from.{% endblock %}

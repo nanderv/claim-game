@@ -1,0 +1,16 @@
+[Unit]
+Description=Start claim-game after boot
+# Before the update timer's first run; deploy/common.sh also locks against it.
+Before=claim-game-update.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/claim-game/deploy/start.sh
+# start.sh puts the containers in their own scope (deploy/common.sh); only
+# stop the script itself when it exits, as in claim-game-update.service.
+KillMode=process
+# Pulling a base image or a slow database recovery can take a while.
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=default.target

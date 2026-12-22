@@ -1,0 +1,4 @@
+{% comment %}form.as_ul: one <li> per field with the daisyUI field layout; wrap it in <ul class="list-none"> yourself.{% endcomment %}{% for error in errors %}
+<li role="alert" class="alert alert-error alert-soft mb-2"><span>{{ error }}</span></li>{% endfor %}
+{% for field, errors in fields %}<li>{{ field.as_field_group }}{% if forloop.last %}{% for field in hidden_fields %}{{ field }}{% endfor %}{% endif %}</li>
+{% endfor %}{% if not fields %}{% for field in hidden_fields %}{{ field }}{% endfor %}{% endif %}

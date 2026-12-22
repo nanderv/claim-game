@@ -1,0 +1,15 @@
+{% comment %}form.as_table: rows for a <table class="table"> you write yourself; label in the first column, field, help text and errors in the second.{% endcomment %}{% if errors %}
+<tr>
+  <td colspan="2">{% for error in errors %}<div role="alert" class="alert alert-error alert-soft mb-2"><span>{{ error }}</span></div>{% endfor %}{% if not fields %}{% for field in hidden_fields %}{{ field }}{% endfor %}{% endif %}</td>
+</tr>
+{% endif %}{% for field, errors in fields %}
+<tr>
+  <th class="align-top">{% if field.label %}<label class="fieldset-legend"{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %}>{{ field.label }}</label>{% endif %}</th>
+  <td>
+    {{ field }}
+    {% if field.help_text %}<p class="label whitespace-normal"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text|safe }}</p>{% endif %}
+    {{ field.errors }}
+    {% if forloop.last %}{% for field in hidden_fields %}{{ field }}{% endfor %}{% endif %}
+  </td>
+</tr>
+{% endfor %}{% if not fields and not errors %}{% for field in hidden_fields %}{{ field }}{% endfor %}{% endif %}

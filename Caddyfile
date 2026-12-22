@@ -1,0 +1,42 @@
+http://:2020 {
+	# Not the event stream: a compressor holds back small writes until it has
+	# enough to compress, so live events would arrive late or in bursts.
+	@compressible not path /events*
+	encode @compressible zstd gzip
+
+	# Static files collected by Django's collectstatic (baked into the Caddy image)
+	handle_path /static/* {
+		root * {$STATIC_DIR:staticfiles}
+		# Names with a content hash (app.3f2a1b9c0d4e.js) never change content.
+		@hashed path_regexp \.[0-9a-f]{12}\.[A-Za-z0-9]+$
+		@unhashed not path_regexp \.[0-9a-f]{12}\.[A-Za-z0-9]+$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header @unhashed Cache-Control "no-cache"
+		file_server
+	}
+
+	# Server-sent events are served by the eventer on /events
+	reverse_proxy /events* {$EVENTER_UPSTREAM:127.0.0.1:8282}
+
+	# Photo uploads (uploads/): phones may send a few megabytes; the app refuses
+	# more than 15 MB itself, this only stops anything far larger early.
+	request_body {
+		max_size 20MB
+	}
+
+	reverse_proxy {$APP_UPSTREAM:127.0.0.1:8000} {
+		# Uploaded photos: the app checks who may see one, then answers with only
+		# an X-Accel-Redirect header naming the file (uploads/views.py). Caddy
+		# then sends that file from the media folder instead. The media folder
+		# has no route of its own, so this is the only way to reach a photo.
+		@sendfile header X-Accel-Redirect *
+		handle_response @sendfile {
+			root * {$MEDIA_DIR:media}
+			rewrite * {rp.header.X-Accel-Redirect}
+			method * GET
+			header Cache-Control "private, max-age=86400"
+			header X-Content-Type-Options nosniff
+			file_server
+		}
+	}
+}

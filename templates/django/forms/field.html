@@ -1,0 +1,13 @@
+{% comment %}
+One form field as a daisyUI fieldset: label, widget, help text and errors.
+Used by {{ form }} and {{ form.<field>.as_field_group }}.
+{% endcomment %}<fieldset class="fieldset"{% if field.use_fieldset and field.aria_describedby %} aria-describedby="{{ field.aria_describedby }}"{% endif %}>
+{% if field.widget_type == "checkbox" %}
+  <label class="label cursor-pointer gap-2 text-base-content"{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %}>{{ field }} <span>{{ field.label }}</span></label>
+{% else %}
+  {% if field.label %}{% if field.use_fieldset %}<legend class="fieldset-legend">{{ field.label }}</legend>{% else %}<label class="fieldset-legend"{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %}>{{ field.label }}</label>{% endif %}{% endif %}
+  {{ field }}
+{% endif %}
+{% if field.help_text %}  <p class="label whitespace-normal"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text|safe }}</p>{% endif %}
+{{ field.errors }}
+</fieldset>

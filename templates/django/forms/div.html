@@ -1,0 +1,4 @@
+{% comment %}A whole form: non-field errors as daisyUI alerts, then each field as a fieldset.{% endcomment %}{% for error in errors %}
+<div role="alert" class="alert alert-error alert-soft mb-2"><span>{{ error }}</span></div>{% endfor %}
+{% for field, errors in fields %}{{ field.as_field_group }}{% endfor %}
+{% for field in hidden_fields %}{{ field }}{% endfor %}

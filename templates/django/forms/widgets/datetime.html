@@ -1,0 +1,1 @@
+{% comment %}Django renders datetime widgets as type="text" by default; use the browser's native datetime-local picker unless the widget sets its own type.{% endcomment %}{% if widget.type == "text" %}{% include "django/forms/widgets/input.html" with input_type="datetime-local" %}{% else %}{% include "django/forms/widgets/input.html" %}{% endif %}

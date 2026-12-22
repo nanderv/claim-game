@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Versions · {{ map.name }}{% endblock %}
+{% block content %}
+<div class="p-4 max-w-5xl w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'map.list' %}">Maps</a></li>
+            <li>{{ map.name }}</li>
+            <li>Versions</li>
+        </ul>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <h1 class="text-2xl font-bold">Versions of {{ map.name }}</h1>
+        <div class="flex flex-wrap gap-2">
+            <a href="{% url 'map.reimport' map.id %}" class="btn btn-sm btn-ghost" title="Import new files into a new version">Re-import</a>
+            <a href="{% url 'map.edit' map.id %}" class="btn btn-sm btn-ghost">Map settings</a>
+        </div>
+    </div>
+    <p class="text-sm opacity-70">
+        Each version holds the map's zones, lines, route points and landmarks; the name, time zone, theme and
+        display settings belong to the map and are the same for every version. A game plays on one version.
+        Once a game uses a version it can no longer change: make a new version from it, then edit or re-import
+        that. New games start on the latest version. Versions no game uses can be deleted; deleting the last
+        one deletes the map.
+    </p>
+
+    {% for version in versions %}
+    <div class="card bg-base-100 shadow">
+        <div class="card-body gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+                <h2 class="card-title">{{ version.label }}</h2>
+                {% if version == latest %}<span class="badge badge-primary">Latest</span>{% endif %}
+                {% if version.game_list %}
+                    <span class="badge badge-neutral" title="Games play on this version, so it cannot change">In use</span>
+                {% else %}
+                    <span class="badge badge-ghost">Editable</span>
+                {% endif %}
+                <span class="text-sm opacity-70">
+                    {{ version.created_at|date:"Y-m-d H:i" }}{% if version.note %} · {{ version.note }}{% endif %}{% if version.based_on %} · from {{ version.based_on.label }}{% endif %}
+                </span>
+            </div>
+            <p class="text-sm">
+                {% for count, name in version.counts %}{{ count }} {{ name }}{% if not forloop.last %} · {% endif %}{% endfor %}
+            </p>
+            {% if version.game_list %}
+            <div class="text-sm">
+                <span class="font-semibold">Games:</span>
+                {% for game in version.game_list %}
+                    <a class="link" href="{% url 'game.setup.edit' game.id %}">{{ game.name }}</a>{% if game.simulated %} <span class="opacity-70">(simulated)</span>{% endif %}{% if not forloop.last %}, {% endif %}
+                {% endfor %}
+            </div>
+            {% endif %}
+            <div class="card-actions justify-end items-center">
+                <a href="{% url 'map.version_view' map.id version.number %}" class="btn btn-sm btn-ghost">View</a>
+                {% if not version.game_list %}
+                    <a href="{% url 'map.version_editor' map.id version.number %}" class="btn btn-sm btn-ghost">Edit on map</a>
+                    <form method="post" action="{% url 'map.version_delete' map.id version.number %}" class="inline"
+                          onsubmit="return confirm('Delete {{ version.label }} of {{ map.name|escapejs }}?{% if versions|length == 1 %} It is the only version, so this deletes the whole map.{% endif %} This cannot be undone.')">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-sm btn-error btn-outline">Delete</button>
+                    </form>
+                {% endif %}
+                <form method="post" action="{% url 'map.version_create' map.id %}" class="join">
+                    {% csrf_token %}
+                    <input type="hidden" name="based_on" value="{{ version.number }}">
+                    <input type="text" name="note" maxlength="200" class="input input-sm join-item w-48" placeholder="What it is for (optional)" aria-label="What the new version is for">
+                    <button type="submit" class="btn btn-sm btn-primary join-item" title="Make a new version with a copy of this one's places">New version from {{ version.label }}</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}

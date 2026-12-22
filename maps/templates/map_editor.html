@@ -1,0 +1,33 @@
+{% extends 'map_page.html' %}
+{% load static %}
+{% block title %}Edit {{ map.name }}{% if version %} {{ version.label }}{% endif %}{% endblock %}
+
+{% block head %}
+    {{ block.super }}
+    {# Places in the editor (static/js/map-editor.js): route points are dots, landmarks diamonds. #}
+    <style>
+        .editor-place { display: flex; align-items: center; justify-content: center; }
+        .editor-place span {
+            display: block; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%;
+            background: var(--editor-fill, #1e1e1e); border: 2px solid var(--editor-ring, #fff);
+            box-shadow: 0 0 2px rgba(0, 0, 0, .6);
+        }
+        .editor-place.landmark span { border-radius: 2px; transform: rotate(45deg); width: 13px; height: 13px; }
+        .editor-place.dimmed span { opacity: .35; }
+        .editor-place.selected span { width: 20px; height: 20px; border-width: 3px; }
+        {# Handles of a line's points while its shape is edited; the dots between them add a point. #}
+        .editor-vertex { background: #fff; border: 2px solid #1e1e1e; border-radius: 2px; cursor: move; }
+        .editor-midpoint { background: rgba(255, 255, 255, .6); border-width: 1px; border-radius: 50%; cursor: copy; }
+        {# A clicked zone or line keeps the browser's focus ring, which looks like a selection. #}
+        #map path.leaflet-interactive:focus { outline: none; }
+    </style>
+{% endblock %}
+
+{% block map_scripts %}
+    <script src="{% static 'js/dialogs.js' %}"></script>
+    <script src="{% static 'js/map-editor.js' %}"></script>
+    <script>
+        const config = JSON.parse(document.getElementById("page-config").textContent);
+        new MapEditor("map", config).start();
+    </script>
+{% endblock %}

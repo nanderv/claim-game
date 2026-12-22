@@ -1,0 +1,34 @@
+<section class="card bg-base-100 shadow" id="quests">
+    <div class="card-body">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="card-title">Quest deck</h2>
+            <a href="{% url 'quests.setup.quest_create' game.id %}" class="btn btn-sm btn-primary">Add quest</a>
+        </div>
+        <p class="text-sm opacity-70">
+            Quests are cards: the helpdesk hands them out (a specific one or a random draw) and teams can buy
+            draws, as the game's quest settings say. {% if section.scores_at_end %}When the helpdesk ends the game,
+            every team scores the quests it holds what they ask then; the rest are stamped unfinished.{% else %}A team
+            plays a quest once it holds what the quest asks, and scores its points.{% endif %} Each team gets each
+            quest once at most.
+        </p>
+        {% if section.quests %}
+        <div class="overflow-x-auto">
+            <table class="table table-sm">
+                <thead><tr><th>Quest</th><th>Asks</th><th>Points</th><th></th></tr></thead>
+                <tbody>
+                {% for quest in section.quests %}
+                    <tr>
+                        <td>{{ quest.name|default:"–" }}{% if quest.description %}<div class="text-xs opacity-70">{{ quest.description|truncatechars:80 }}</div>{% endif %}</td>
+                        <td>{{ quest.get_spec_display }}: {% if quest.spec == "connect" %}{{ quest.target_names|join:", " }} → {{ quest.destination_names|join:", " }}{% else %}{{ quest.count|default:"all" }}{% if quest.targets %} · {{ quest.target_names|join:", " }}{% endif %}{% for list in quest.lists %}{% if forloop.first %} · {% else %}, {% endif %}{{ list.name }}{% endfor %}{% endif %}</td>
+                        <td>{{ quest.points }}</td>
+                        <td class="text-right"><a href="{% url 'quests.setup.quest_edit' game.id quest.id %}" class="btn btn-xs">Edit</a></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+            <p class="opacity-70">No quests yet.</p>
+        {% endif %}
+    </div>
+</section>

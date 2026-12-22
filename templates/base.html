@@ -1,0 +1,180 @@
+{% load static game_menu %}
+{# A page of a game, open in a role (game/templatetags/game_menu.py), gets the game's name and menu. #}
+{% game_menu game role as in_game %}
+<!DOCTYPE html>
+<html{% if page_theme %} data-theme="{{ page_theme.name }}"{% endif %}>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{% if in_game %}{{ game.header_name }}{% else %}Claim Game{% endif %}{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/tailwind.gen.css' %}"/>
+    {% if page_theme %}
+        {# The page is in its map's theme (maps/models.py theme_context), unless this browser switched it back. #}
+        {{ page_theme|json_script:"page-theme" }}
+        <script>
+            const pageTheme = JSON.parse(document.getElementById("page-theme").textContent);
+            pageTheme.storageKey = `theme:${pageTheme.key}`;
+            pageTheme.set = (name, remember) => {
+                document.documentElement.dataset.theme = name;
+                document.querySelectorAll("[data-theme-choice]").forEach(button =>
+                    button.classList.toggle("menu-active", button.dataset.themeChoice === name));
+                if (!remember) return;
+                try { localStorage.setItem(pageTheme.storageKey, name); } catch (e) { /* private mode */ }
+            };
+            try {
+                const chosen = localStorage.getItem(pageTheme.storageKey);
+                if (chosen === pageTheme.name || chosen === pageTheme.default) pageTheme.set(chosen, false);
+            } catch (e) { /* private mode: keep the map's theme */ }
+        </script>
+    {% endif %}
+    {% block head %}{% endblock %}
+</head>
+<body>
+{# The left-hand menu is a DaisyUI drawer, opened by the menu button in the navbar. #}
+{# At least as tall as what a phone shows (dvh): 100vh is the height with the toolbar hidden, so a page that fits would scroll. #}
+<div class="drawer min-h-dvh">
+    <input id="main-menu" type="checkbox" class="drawer-toggle"/>
+    <div class="drawer-content flex flex-col">
+        {# Navbar dropdowns use z-[1100]! to sit above Leaflet's map controls (z-index 1000): without the !, daisyUI's own z-index of 999 for .dropdown-content wins. #}
+        <div class="navbar bg-neutral text-neutral-content shadow-sm">
+            <div class="flex-none">
+                <label for="main-menu" class="btn btn-square btn-ghost" aria-label="Open menu">
+                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="inline-block h-5 w-5 stroke-current"> <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path> </svg>
+                </label>
+            </div>
+            <div class="flex-1">
+                {% if in_game %}
+                    {# Back to the game's map, e.g. from its photo book. #}
+                    {# Phones leave the name out: the team's status needs the room. #}
+                    <a href="{{ in_game.url }}" class="btn btn-ghost text-xl hidden sm:inline-flex" title="{{ game.name }}">{{ game.header_name }}</a>
+                {% else %}
+                    <a href="{% url 'home' %}" class="btn btn-ghost text-xl">Claim Game</a>
+                {% endif %}
+            </div>
+            <div class="flex-none flex items-center">
+                {% block navbar_extra %}{% endblock %}
+                {# Your team's coins, points and place: game pages fill and show it (static/js/game.js); it opens the standings. #}
+                <button id="team-status" type="button" class="btn btn-ghost btn-sm px-1 gap-1 font-normal mr-1 hidden">
+                    <span id="team-coins" class="badge badge-warning font-semibold tabular-nums hidden"></span>
+                    <span id="team-points" class="badge badge-ghost font-semibold tabular-nums hidden"></span>
+                </button>
+                {% if page_theme %}
+                    {# Theme selector: only on pages of a map with its own theme, to switch back to the default look. #}
+                    <div class="dropdown dropdown-end">
+                        <div tabindex="0" role="button" class="btn btn-square btn-ghost" aria-label="Theme" title="Theme">
+                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="inline-block h-5 w-5 stroke-current"> <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"></path> </svg>
+                        </div>
+                        <ul tabindex="0" class="dropdown-content menu bg-base-100 text-base-content rounded-box shadow-lg w-64 z-[1100]! mt-2">
+                            <li class="menu-title">Theme</li>
+                            <li><button type="button" data-theme-choice="{{ page_theme.name }}" onclick="pageTheme.set(this.dataset.themeChoice, true)">{{ page_theme.label }}</button></li>
+                            <li><button type="button" data-theme-choice="{{ page_theme.default }}" onclick="pageTheme.set(this.dataset.themeChoice, true)">{{ page_theme.default_label }}</button></li>
+                        </ul>
+                    </div>
+                    <script>pageTheme.set(document.documentElement.dataset.theme, false);</script>
+                {% endif %}
+                {# Event log: elsewhere it says to open a game; the game page shows its log in a view of its own (game_view.html). #}
+                {% block navbar_event_log %}
+                <div class="dropdown dropdown-end">
+                    <div tabindex="0" role="button" class="btn btn-square btn-ghost relative" aria-label="Event log" title="Event log">
+                        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="inline-block h-5 w-5 stroke-current"> <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h.01M12 12h.01M19 12h.01M6 12a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0zm7 0a1 1 0 11-2 0 1 1 0 012 0z"></path> </svg>
+                    </div>
+                    <div tabindex="0" class="dropdown-content card card-sm bg-base-100 text-base-content shadow-lg w-80 z-[1100]! mt-2">
+                        <div class="card-body">
+                            <h2 class="card-title">Event log</h2>
+                            <ul id="event-log" class="max-h-96 overflow-y-auto divide-y divide-base-300">
+                                <li class="py-2 opacity-60">Open a game to see its events.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                {% endblock %}
+            </div>
+        </div>
+        {# Pages with a layout of their own (the photo book) show the messages their own way. #}
+        {% block messages %}
+        {% if messages %}
+            <div class="flex flex-col gap-2 p-4 pb-0 max-w-5xl w-full mx-auto">
+                {% for message in messages %}
+                    <div role="alert" class="alert {% if message.tags == 'error' %}alert-error{% elif message.tags == 'success' %}alert-success{% elif message.tags == 'warning' %}alert-warning{% else %}alert-info{% endif %}">{{ message }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+        {% endblock %}
+        {# The page's own content, as a landmark screen readers can jump to; flex-col as its parent, so pages lay out as before. #}
+        <main class="flex flex-col">
+        {% block content %}
+        {% endblock %}
+        </main>
+    </div>
+    <div class="drawer-side z-[1100]">
+        <label for="main-menu" aria-label="Close menu" class="drawer-overlay"></label>
+        <div class="flex flex-col bg-base-200 text-base-content min-h-full w-64">
+            <ul class="menu w-full p-4 gap-1 flex-1">
+                {% url 'home' as home_url %}
+                {% url 'live_location' as live_location_url %}
+                {% if in_game %}
+                    {# In a game only what a player needs there; the rest is a step away, at home. #}
+                    <li class="menu-title">{{ game.name }}</li>
+                    <li><a href="{{ home_url }}">Back home</a></li>
+                    {% for label, url in in_game.links %}
+                        <li><a href="{{ url }}" {% if request.path == url %}class="menu-active"{% endif %}>{{ label }}</a></li>
+                    {% endfor %}
+                    <li><a href="{{ live_location_url }}">
+                        Live location
+                        {# Game pages show this while the game tracks live locations (static/js/game.js). #}
+                        <span id="live-location-badge" class="badge badge-success badge-sm hidden">on</span>
+                    </a></li>
+                    <li></li>
+                    <li><button type="submit" form="logout-form">Log out</button></li>
+                {% else %}
+                    <li class="menu-title">Claim Game</li>
+                    <li><a href="{{ home_url }}" {% if request.path == home_url %}class="menu-active"{% endif %}>Home</a></li>
+                    {% if user.is_authenticated %}
+                        {% url 'account' as account_url %}
+                        <li><a href="{{ account_url }}" {% if request.path == account_url %}class="menu-active"{% endif %}>Account</a></li>
+                        <li><a href="{{ live_location_url }}" {% if request.path == live_location_url %}class="menu-active"{% endif %}>Live location</a></li>
+                        {# Making games: their setup and the maps they are played on. Open while one of its pages is. #}
+                        {% url 'game.setup.list' as setup_url %}
+                        {% url 'map.list' as maps_url %}
+                        <li>
+                            <details {% if setup_url in request.path or maps_url in request.path %}open{% endif %}>
+                                <summary>Dev</summary>
+                                <ul>
+                                    {% if perms.game.change_game %}
+                                        <li><a href="{{ setup_url }}" {% if setup_url in request.path %}class="menu-active"{% endif %}>Game setup</a></li>
+                                    {% endif %}
+                                    <li><a href="{{ maps_url }}" {% if maps_url in request.path %}class="menu-active"{% endif %}>Maps</a></li>
+                                </ul>
+                            </details>
+                        </li>
+                        {% if user.is_staff %}
+                            {% url 'invite.list' as invites_url %}
+                            <li>
+                                <details {% if request.path == invites_url %}open{% endif %}>
+                                    <summary>Admin</summary>
+                                    <ul>
+                                        <li><a href="{{ invites_url }}" {% if request.path == invites_url %}class="menu-active"{% endif %}>Invites</a></li>
+                                        <li><a href="{% url 'admin:index' %}">Django admin</a></li>
+                                    </ul>
+                                </details>
+                            </li>
+                        {% endif %}
+                        <li></li>
+                        <li class="menu-title">Signed in as {{ user.get_username }}</li>
+                        {# Django 5+ only accepts logout as a POST; the form is below the menu. #}
+                        <li><button type="submit" form="logout-form">Log out</button></li>
+                    {% else %}
+                        <li></li>
+                        <li><a href="{% url 'login' %}">Log in</a></li>
+                    {% endif %}
+                {% endif %}
+            </ul>
+            <p class="px-6 py-3 text-xs opacity-60">version: {{ app_version }}</p>
+        </div>
+        {% if user.is_authenticated %}
+            <form id="logout-form" method="post" action="{% url 'logout' %}" class="hidden">{% csrf_token %}</form>
+        {% endif %}
+    </div>
+</div>
+</body>
+</html>

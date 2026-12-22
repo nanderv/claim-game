@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Goal · {{ game.name }}{% endblock %}
+{% block content %}
+<div class="p-4 max-w-lg w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'game.setup.list' %}">Game setup</a></li>
+            <li><a href="{% url 'game.setup.edit' game.id %}#goals">{{ game.name }}</a></li>
+            <li>{% if goal %}Goal{% else %}New goal{% endif %}</li>
+        </ul>
+    </div>
+    <form method="post" class="card bg-base-100 shadow">
+        <div class="card-body">
+            <h1 class="card-title">{% if goal %}Goal{% else %}New goal{% endif %}</h1>
+            <p class="text-sm opacity-70">
+                A goal measures how well each team does on the map and gives it that many points, times the
+                multiplier. Every team scores on it, more or less, and the score follows the map as it changes.
+            </p>
+            {% csrf_token %}
+            {% include "game/setup/spec_form.html" %}
+            <div class="card-actions justify-between mt-2">
+                <a href="{% url 'game.setup.edit' game.id %}#goals" class="btn btn-ghost">Cancel</a>
+                <button type="submit" class="btn btn-primary">{% if goal %}Save goal{% else %}Add goal{% endif %}</button>
+            </div>
+        </div>
+    </form>
+    {% if goal %}
+    <form method="post" action="{% url 'goals.setup.goal_delete' game.id goal.id %}"
+          onsubmit="return confirm('Delete this goal?')">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-error btn-outline btn-sm">Delete goal</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

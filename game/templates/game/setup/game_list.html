@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Game setup · Claim Game{% endblock %}
+{% block content %}
+<div class="p-4 max-w-5xl w-full mx-auto">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h1 class="text-2xl font-bold">Game setup</h1>
+        <a href="{% url 'game.setup.create' %}" class="btn btn-primary">New game</a>
+    </div>
+    {% if games %}
+    <div class="overflow-x-auto bg-base-100 rounded-box shadow">
+        <table class="table">
+            <thead>
+            <tr><th>Game</th><th>Map</th><th>When</th><th>Teams</th><th></th></tr>
+            </thead>
+            <tbody>
+            {% for game in games %}
+                <tr>
+                    <td>
+                        <a href="{% url 'game.setup.edit' game.id %}" class="link link-hover font-semibold">{{ game.name }}</a>
+                        {% if game.simulated %}<span class="badge badge-secondary badge-sm">Simulated</span>{% endif %}
+                        {% if game.override == "active" %}<span class="badge badge-success badge-sm">Forced active</span>{% elif game.override == "inactive" %}<span class="badge badge-ghost badge-sm">Forced inactive</span>{% endif %}
+                    </td>
+                    <td>{{ game.map.name }}</td>
+                    <td>{% include "game/schedule.html" %}</td>
+                    <td>{{ game.team_count }}</td>
+                    <td class="text-right whitespace-nowrap">
+                        <a href="{% url 'game.setup.edit' game.id %}" class="btn btn-sm">Edit</a>
+                        <a href="{% url 'game.setup.copy' game.id %}" class="btn btn-sm btn-ghost">Copy</a>
+                        <a href="{% url 'game.view' game.id %}" class="btn btn-sm btn-ghost">Map</a>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <p class="opacity-70">There are no games yet.</p>
+    {% endif %}
+    <p class="mt-4 text-sm opacity-70">Maps are imported and changed by an admin.</p>
+</div>
+{% endblock %}

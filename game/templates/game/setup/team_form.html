@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{% if team %}{{ team.name }}{% else %}New team{% endif %} · {{ game.name }}{% endblock %}
+{% block content %}
+<div class="p-4 max-w-lg w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'game.setup.list' %}">Game setup</a></li>
+            <li><a href="{% url 'game.setup.edit' game.id %}#teams">{{ game.name }}</a></li>
+            <li>{% if team %}{{ team.name }}{% else %}New team{% endif %}</li>
+        </ul>
+    </div>
+    <form method="post" class="card bg-base-100 shadow">
+        <div class="card-body">
+            <h1 class="card-title">{% if team %}Team {{ team.name }}{% else %}New team{% endif %}</h1>
+            {% csrf_token %}
+            {{ form.non_field_errors }}
+            {{ form.name.as_field_group }}
+            {{ form.color.as_field_group }}
+            <fieldset class="fieldset">
+                <legend class="fieldset-legend">{{ form.users.label }}</legend>
+                <input type="search" class="input input-sm w-full" placeholder="Filter players" aria-label="Filter players" data-filter="#id_users">
+                {{ form.users }}
+                <p class="label whitespace-normal">A player can be in one team per game.</p>
+                {{ form.users.errors }}
+            </fieldset>
+            {% if not team %}<p class="text-sm opacity-70">The team starts with {{ game.starting_coins }} coins.</p>{% endif %}
+            <div class="card-actions justify-between mt-2">
+                <a href="{% url 'game.setup.edit' game.id %}#teams" class="btn btn-ghost">Cancel</a>
+                <button type="submit" class="btn btn-primary">{% if team %}Save team{% else %}Add team{% endif %}</button>
+            </div>
+        </div>
+    </form>
+    {% if team %}
+        {% if can_delete %}
+        <form method="post" action="{% url 'game.setup.team_delete' game.id team.id %}"
+              onsubmit="return confirm('Delete team {{ team.name|escapejs }}?')">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-error btn-outline btn-sm">Delete team</button>
+        </form>
+        {% else %}
+        <p class="text-sm opacity-70">This team has played (claims, positions or bounties), so it cannot be deleted here.</p>
+        {% endif %}
+    {% endif %}
+</div>
+{% include "game/setup/filter_script.html" %}
+{% endblock %}

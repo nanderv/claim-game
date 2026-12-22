@@ -1,0 +1,2 @@
+{% comment %}A select with what its picked option means under it (game/forms.py DescribedSelect).{% endcomment %}{% include "django/forms/widgets/select.html" %}
+<p class="text-xs whitespace-normal" id="{{ widget.attrs.id }}_optionhelp" aria-live="polite">{{ widget.description }}</p>

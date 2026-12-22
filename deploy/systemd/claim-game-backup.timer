@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the claim-game database every night
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

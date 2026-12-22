@@ -1,0 +1,10 @@
+[Unit]
+Description=Purge old claim-game location history and photos every night
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

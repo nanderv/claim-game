@@ -1,0 +1,14 @@
+<div class="rounded-box border border-base-300 p-2 flex flex-col gap-1" data-route-point-list>
+    <div class="flex gap-2 items-center">
+        <input type="text" name="{{ widget.name }}-{{ index }}-name" value="{{ list_name }}" maxlength="100"
+               class="input input-sm w-full" placeholder="Name, e.g. a town" aria-label="Name of the list">
+        <button type="button" class="btn btn-xs btn-ghost" data-remove-list aria-label="Remove this list">✕</button>
+    </div>
+    <div data-tag-select>
+        <select name="{{ widget.name }}-{{ index }}-stops" id="id_{{ widget.name }}_{{ index }}_stops" multiple
+                class="select w-full h-auto bg-none py-1" aria-label="Route points of the list"{% if map_url %} data-route-point-map="{{ map_url }}"{% endif %}>
+            {% for value, label, selected in options %}<option value="{{ value }}"{% if selected %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+</div>

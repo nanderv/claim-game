@@ -1,0 +1,1 @@
+{% comment %}Widgets made of several inputs (SplitDateTimeWidget, SelectDateWidget, ...): side by side, wrapping on small screens.{% endcomment %}{% spaceless %}<div class="flex flex-wrap gap-2 sm:flex-nowrap">{% for widget in widget.subwidgets %}{% include widget.template_name %}{% endfor %}</div>{% endspaceless %}

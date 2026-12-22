@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Quest · {{ game.name }}{% endblock %}
+{% block content %}
+<div class="p-4 max-w-lg w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'game.setup.list' %}">Game setup</a></li>
+            <li><a href="{% url 'game.setup.edit' game.id %}#quests">{{ game.name }}</a></li>
+            <li>{% if quest %}Quest{% else %}New quest{% endif %}</li>
+        </ul>
+    </div>
+    <form method="post" class="card bg-base-100 shadow">
+        <div class="card-body">
+            <h1 class="card-title">{% if quest %}Quest{% else %}New quest{% endif %}</h1>
+            <p class="text-sm opacity-70">
+                A quest asks the team that holds it to hold something on the map. It is pass or fail: the team
+                plays it once it holds that, and scores its reward.
+            </p>
+            {% csrf_token %}
+            {% include "game/setup/spec_form.html" %}
+            <div class="card-actions justify-between mt-2">
+                <a href="{% url 'game.setup.edit' game.id %}#quests" class="btn btn-ghost">Cancel</a>
+                <button type="submit" class="btn btn-primary">{% if quest %}Save quest{% else %}Add quest{% endif %}</button>
+            </div>
+        </div>
+    </form>
+    {% if quest %}
+    <form method="post" action="{% url 'quests.setup.quest_delete' game.id quest.id %}"
+          onsubmit="return confirm('Delete this quest?')">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-error btn-outline btn-sm">Delete quest</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

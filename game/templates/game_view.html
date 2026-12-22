@@ -1,0 +1,235 @@
+{% extends 'map_page.html' %}
+{% load static %}
+
+{% block navbar_extra %}
+    {# The role the map is open in (game/roles.py), and the user's other roles to switch to. #}
+    {% if roles|length > 1 %}
+        <div class="dropdown dropdown-end mr-1">
+            <div tabindex="0" role="button" class="btn btn-sm btn-ghost" title="Open the map in another role">
+                <span class="opacity-70 font-normal hidden sm:inline">As</span> {{ role.label }} ▾
+            </div>
+            <ul tabindex="0" class="dropdown-content menu bg-base-100 text-base-content rounded-box shadow-lg w-56 z-[1100]! mt-2">
+                <li class="menu-title">Open the map as</li>
+                {% for other in roles %}
+                    <li><a href="{% url 'game.view' game.id other.slug %}"{% if other.slug == role.slug %} class="menu-active"{% endif %}>{{ other.label }}{% if other.team %} <span class="opacity-60">team</span>{% endif %}</a></li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% else %}
+        <span class="badge badge-ghost mr-1">{{ role.label }}</span>
+    {% endif %}
+{% endblock %}
+
+{% block navbar_event_log %}
+    {# Wide screens: show or hide the panels beside the map (static/js/views.js). Phones switch with the dock instead. #}
+    {% if role.is_helpdesk %}
+        <button id="toggle-inbox" type="button" class="btn btn-sm btn-ghost hidden lg:inline-flex mr-1" aria-pressed="true">Inbox</button>
+    {% endif %}
+    <button id="toggle-panel" type="button" class="btn btn-sm btn-ghost hidden lg:inline-flex mr-1" aria-pressed="true">Panel</button>
+{% endblock %}
+
+{% block head %}
+    {{ block.super }}
+    {# The map fills what the views leave it, not the whole page below the navbar. #}
+    <style>#game-shell #map { height: auto; }</style>
+    {# The page never scrolls: it fits the screen and the views scroll inside, so a drag on the map cannot move the dock. #}
+    <style>html:has(#game-shell), html:has(#game-shell) body { overflow: hidden; overscroll-behavior: none; }</style>
+    {# The map's buttons: big enough for a thumb on a bike; the mouse on a wide screen needs less. #}
+    <style>
+        #game-shell .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }
+        @media (min-width: 64rem) { #game-shell .leaflet-bar a { width: 34px; height: 34px; line-height: 34px; } }
+        .situation-place h3 { font-weight: 600; font-size: 1rem; }
+        {# Panels opened from the top corners (map settings) go over the card along the bottom, not under it. #}
+        #game-shell .leaflet-bottom { z-index: 999; }
+    </style>
+{% endblock %}
+
+{% block map_area %}
+    {# Phones: the map, or one view over it, and the dock below. Wide screens: the views in a panel beside the map (static/js/views.js). #}
+    {% comment %}Its height fills the screen between the navbar and the dock, as measured by views.js (fitShell). `isolate` keeps
+       Leaflet's z-indexes (up to 1000) and the views over the map inside it, so the dock, toasts and menus stay on top.{% endcomment %}
+    <div id="game-shell" class="flex relative isolate overflow-hidden h-[calc(100dvh-var(--shell-top,4rem)-var(--dock-height,4rem))] lg:h-[calc(100dvh-var(--shell-top,4rem))]">
+        {% if role.is_helpdesk %}
+            <aside id="inbox-panel" class="hidden flex-col w-[340px] shrink-0 border-r border-base-300 bg-base-100" aria-label="Helpdesk inbox">
+                <h2 class="font-semibold px-3 pt-3 flex items-center gap-2">Inbox
+                    <span data-badge="inbox" class="badge badge-error badge-sm tabular-nums hidden"></span></h2>
+                <div data-inbox-home class="flex-1 overflow-y-auto px-3 pb-3 text-sm"></div>
+            </aside>
+        {% endif %}
+        <div id="map" class="flex-1 min-w-0"></div>
+        <aside id="game-panel" class="hidden flex-col bg-base-200 max-lg:absolute max-lg:inset-0 max-lg:z-[1001] lg:w-[380px] lg:shrink-0 lg:border-l lg:border-base-300" aria-label="Game">
+            <div role="tablist" class="tabs tabs-box tabs-sm flex-nowrap hidden lg:flex m-3 mb-0">
+                {% if role.is_helpdesk %}
+                    <button type="button" role="tab" class="tab flex-1" data-show="helpdesk">Game</button>
+                {% endif %}
+                {% if not role.is_helpdesk %}
+                    <button type="button" role="tab" class="tab flex-1 gap-1 whitespace-nowrap" data-show="missions">Missions
+                        <span data-badge="missions" class="badge badge-secondary badge-xs tabular-nums hidden"></span></button>
+                {% endif %}
+                <button type="button" role="tab" class="tab flex-1" data-show="scores">Scores</button>
+                <button type="button" role="tab" class="tab flex-1 gap-1 whitespace-nowrap" data-show="log">Log
+                    <span data-badge="log" class="badge badge-accent badge-xs tabular-nums hidden"></span></button>
+            </div>
+            <div class="flex-1 overflow-y-auto p-3 text-sm">
+                {% if role.is_helpdesk %}
+                    <section data-view="helpdesk" class="hidden space-y-2" aria-label="Helpdesk">
+                        {# One part open at a time; the inbox moves to its own panel on wide screens. #}
+                        <details id="inbox-section" name="helpdesk" class="collapse collapse-arrow bg-base-100 border border-base-300" open>
+                            <summary class="collapse-title font-semibold flex items-center gap-2">Inbox
+                                <span data-badge="inbox" class="badge badge-error badge-sm tabular-nums hidden"></span></summary>
+                            <div class="collapse-content" data-inbox-home>
+                                <ul id="helpdesk-inbox" class="divide-y divide-base-300"></ul>
+                            </div>
+                        </details>
+                        <details name="helpdesk" class="collapse collapse-arrow bg-base-100 border border-base-300">
+                            <summary class="collapse-title font-semibold">Game</summary>
+                            <div id="helpdesk-game" class="collapse-content"></div>
+                        </details>
+                        {% if config.challengeBaseUrl %}
+                            <details name="helpdesk" data-section="challenges" class="collapse collapse-arrow bg-base-100 border border-base-300">
+                                <summary class="collapse-title font-semibold">Challenges</summary>
+                                <div class="collapse-content"><div id="challenge-drops"></div><div id="challenges-body"></div></div>
+                            </details>
+                        {% endif %}
+                        {% if config.bountyBaseUrl %}
+                            <details name="helpdesk" data-section="bounties" class="collapse collapse-arrow bg-base-100 border border-base-300">
+                                <summary class="collapse-title font-semibold">Bounties</summary>
+                                <div id="bounties-body" class="collapse-content"></div>
+                            </details>
+                        {% endif %}
+                        {% if config.questsUrl %}
+                            <details name="helpdesk" data-section="quests" class="collapse collapse-arrow bg-base-100 border border-base-300">
+                                <summary class="collapse-title font-semibold">Quests</summary>
+                                <div id="quests-body" class="collapse-content"></div>
+                            </details>
+                        {% endif %}
+                        {% if config.photoBookUrl %}
+                            <a href="{{ config.photoBookUrl }}" class="btn btn-block justify-between bg-base-100 border-base-300">Photo book <span aria-hidden="true">→</span></a>
+                        {% endif %}
+                    </section>
+                {% else %}
+                    {# What the team has to do: one part open at a time, Now first (static/js/missions.js). Parts only for what the game has on. #}
+                    <section data-view="missions" class="hidden space-y-2" aria-label="Missions">
+                        {% if role.team %}
+                            <details name="missions" data-section="now" class="collapse collapse-arrow bg-base-100 border border-base-300" open>
+                                <summary class="collapse-title font-semibold flex items-center gap-2">Now
+                                    <span data-badge="missions" class="badge badge-secondary badge-sm tabular-nums hidden"></span></summary>
+                                <div class="collapse-content"><div id="missions-rewards"></div><ul id="missions-now" class="divide-y divide-base-300"></ul></div>
+                            </details>
+                        {% endif %}
+                        {% if config.challengeBaseUrl %}
+                            <details name="missions" data-section="challenges" class="collapse collapse-arrow bg-base-100 border border-base-300">
+                                <summary class="collapse-title font-semibold">Challenges</summary>
+                                <div id="challenges-body" class="collapse-content"></div>
+                            </details>
+                        {% endif %}
+                        {% if config.questsUrl %}
+                            <details name="missions" data-section="quests" class="collapse collapse-arrow bg-base-100 border border-base-300">
+                                <summary class="collapse-title font-semibold">Quests</summary>
+                                <div id="quests-body" class="collapse-content"></div>
+                            </details>
+                        {% endif %}
+                        {% if config.photoBookUrl and role.team %}
+                            <details name="missions" data-section="photobook" class="collapse collapse-arrow bg-base-100 border border-base-300">
+                                <summary class="collapse-title font-semibold">Photo book</summary>
+                                <div id="photobook-body" class="collapse-content"></div>
+                            </details>
+                        {% endif %}
+                    </section>
+                {% endif %}
+                <section data-view="scores" id="view-scores" class="hidden" aria-label="Scores"></section>
+                <section data-view="log" class="hidden" aria-label="Event log">
+                    <div id="log-note"></div>
+                    <ul id="event-log" class="divide-y divide-base-300">
+                        <li class="py-2 opacity-60">Loading events…</li>
+                    </ul>
+                </section>
+            </div>
+        </aside>
+    </div>
+    <nav id="game-dock" class="dock dock-md lg:hidden bg-base-100 border-t border-base-300 z-[1000]" aria-label="Game">
+        <button type="button" data-show="map">
+            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="size-6 stroke-current" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>
+            <span class="dock-label">Map</span>
+        </button>
+        {% if role.is_helpdesk %}
+            <button type="button" data-show="helpdesk">
+                <span class="indicator">
+                    <span data-badge="inbox" class="indicator-item badge badge-error badge-sm tabular-nums hidden"></span>
+                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="size-6 stroke-current" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h4l1.5 3h5l1.5-3h4M5.5 5h13L21 13v6H3v-6z"/></svg>
+                </span>
+                <span class="dock-label">Helpdesk</span>
+            </button>
+        {% endif %}
+        {% if not role.is_helpdesk %}
+            <button type="button" data-show="missions">
+                <span class="indicator">
+                    <span data-badge="missions" class="indicator-item badge badge-secondary badge-sm tabular-nums hidden"></span>
+                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="size-6 stroke-current" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4M6 4.5h12l-3 4 3 4H6"/></svg>
+                </span>
+                <span class="dock-label">Missions</span>
+            </button>
+        {% endif %}
+        <button type="button" data-show="scores">
+            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="size-6 stroke-current" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></svg>
+            <span class="dock-label">Scores</span>
+        </button>
+        <button type="button" data-show="log">
+            <span class="indicator">
+                <span data-badge="log" class="indicator-item badge badge-accent badge-sm tabular-nums hidden"></span>
+                <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="size-6 stroke-current" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </span>
+            <span class="dock-label">Log</span>
+        </button>
+    </nav>
+{% endblock %}
+
+{% block map_scripts %}
+    <script src="{% static 'js/dialogs.js' %}"></script>
+    <script src="{% static 'js/views.js' %}"></script>
+    <script src="{% static 'js/situation.js' %}"></script>
+    <script src="{% static 'js/photo-upload.js' %}"></script>
+    <script src="{% static 'js/reward-builder.js' %}"></script>
+    <script src="{% static 'js/game.js' %}"></script>
+    <script src="{% static 'js/event-log.js' %}"></script>
+    <script src="{% static 'js/helpdesk-inbox.js' %}"></script>
+    <script src="{% static 'js/highlight.js' %}"></script>
+    <script src="{% static 'js/map-tools.js' %}"></script>
+    <script src="{% static 'js/quests.js' %}"></script>
+    <script src="{% static 'js/map-settings.js' %}"></script>
+    <script src="{% static 'js/missions.js' %}"></script>
+    <script src="{% static 'js/photo-first.js' %}"></script>
+    <script>
+        const config = JSON.parse(document.getElementById("page-config").textContent);
+        setVocabulary(config.vocabulary);
+        const mapView = new MapView("map", {showLandmarks: false, settings: config.mapSettings});
+        // Places show in one card along the bottom of the map, not in popups.
+        const card = new SituationCard(mapView);
+        mapView.load(config.mapDataUrl).then(async () => {
+            new ViewShell(mapView);
+            const layer = new GameLayer(mapView, config);
+            const eventLog = new EventLog(layer, config);
+            new HelpdeskInbox(layer);
+            await layer.start();
+            card.attach(layer);
+            new MapTools(layer);
+            const quests = config.questsUrl ? new QuestPanel(layer, config) : null;
+            const missions = new Missions(layer, config, quests);
+            new PhotoFirst(layer, missions);
+            new MapSettings(layer);
+            await eventLog.start();
+        }).catch((error) => {
+            // Without the map or the game's state the page cannot work: say so,
+            // instead of leaving a broken map.
+            console.error(error);
+            const expired = error instanceof SessionExpired;
+            openDialog({
+                title: expired ? "Logged out" : "Could not load the game",
+                body: [textElement("p", expired
+                    ? "Your session has expired. Reload the page to log in again."
+                    : "Check your connection, then try again.")],
+                actions: [{label: expired ? "Reload" : "Try again", primary: true, value: () => location.reload()}],
+            });
+        });
+    </script>
+{% endblock %}

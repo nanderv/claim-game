@@ -1,0 +1,10 @@
+{% load static %}{% comment %}
+Named lists of route points (game.spec_forms.RoutePointListsWidget): per list a name and a tag select of
+route points. static/js/route-point-lists.js adds lists from the template and removes them.
+{% endcomment %}<div data-route-point-lists="{{ widget.name }}" data-next="{{ widget.lists|length }}" class="flex flex-col gap-2">
+    {% for list in widget.lists %}{% include "django/forms/widgets/route_point_list.html" with index=list.index list_name=list.name options=list.options map_url=widget.map_url %}{% endfor %}
+    <template>{% include "django/forms/widgets/route_point_list.html" with index="__index__" list_name="" options=widget.blank_options map_url=widget.map_url %}</template>
+    <button type="button" class="btn btn-sm self-start" data-add-list>Add a list</button>
+</div>
+<script src="{% static 'js/tag-select.js' %}"></script>
+<script src="{% static 'js/route-point-lists.js' %}"></script>

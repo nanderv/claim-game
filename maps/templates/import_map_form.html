@@ -1,0 +1,10 @@
+{# One importer's form on the import page; `importer` tells the view which one was posted. #}
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="hidden" name="importer" value="{{ importer }}">
+    {{ form }}
+    <div class="card-actions mt-2 justify-end">
+        {% if map %}<a href="{% url 'map.view' map.id %}" class="btn btn-ghost">Cancel</a>{% endif %}
+        <button type="submit" class="btn btn-primary">{{ submit }}</button>
+    </div>
+</form>

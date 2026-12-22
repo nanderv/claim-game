@@ -1,0 +1,7 @@
+{% load static %}{% comment %}The photo book's reward tiers (photobook.forms.RewardTiersWidget): rows of the photo a tier starts at and its reward, built by static/js/reward-tiers.js around the hidden input that holds them as JSON. Without a game yet, coin-only tiers as text.{% endcomment %}{% if widget.config %}<div data-reward-tiers data-config="{{ widget.config }}">
+<input type="hidden" name="{{ widget.name }}" value="{{ widget.value }}"{% include "django/forms/widgets/attrs.html" %}>
+</div>
+{% include "game/setup/route_point_map_scripts.html" %}
+<script src="{% static 'js/tag-select.js' %}"></script>
+<script src="{% static 'js/reward-builder.js' %}"></script>
+<script src="{% static 'js/reward-tiers.js' %}"></script>{% else %}<textarea name="{{ widget.name }}" rows="3" class="textarea w-full"{% include "django/forms/widgets/attrs.html" %}>{{ widget.value|default_if_none:"" }}</textarea>{% endif %}

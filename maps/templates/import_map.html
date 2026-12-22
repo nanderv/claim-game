@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="flex justify-center p-4">
+    <div class="card bg-base-100 w-full max-w-lg shadow">
+        {% if searchlight_form %}
+        {# The importers, one tab each: KML first. The posted one stays open when it has errors. #}
+        <div class="card-body">
+            <h2 class="card-title">{{ title }}</h2>
+            {% if intro %}<p class="text-sm opacity-70">{{ intro }}</p>{% endif %}
+            <div class="tabs tabs-lift mt-2">
+                <input type="radio" name="importer_tab" class="tab" aria-label="KML file"
+                       {% if not posted %}checked{% endif %}>
+                <div class="tab-content h-auto bg-base-100 border-base-300 p-4">
+                    <p class="mb-2 text-sm opacity-70">
+                        A KML or KMZ file, such as a Google My Maps export. After uploading it you say which of
+                        its layers become zones, lines, route points and landmarks.
+                    </p>
+                    <form method="post" enctype="multipart/form-data" action="{{ kml_url }}">
+                        {% csrf_token %}
+                        {{ kml_form }}
+                        <div class="card-actions mt-2 justify-end">
+                            {% if map %}<a href="{% url 'map.view' map.id %}" class="btn btn-ghost">Cancel</a>{% endif %}
+                            <button type="submit" class="btn btn-primary">Next</button>
+                        </div>
+                    </form>
+                </div>
+                <input type="radio" name="importer_tab" class="tab" aria-label="Map files"
+                       {% if posted == "files" %}checked{% endif %}>
+                <div class="tab-content h-auto bg-base-100 border-base-300 p-4">
+                    <p class="mb-2 text-sm opacity-70">
+                        The legacy format: four JSON files with the zones, lines, route points and landmarks.
+                        For a new map, a KML file is usually easier.
+                    </p>
+                    {% include "import_map_form.html" with form=form importer="files" %}
+                </div>
+                <input type="radio" name="importer_tab" class="tab" aria-label="Searchlight game"
+                       {% if posted == "searchlight" %}checked{% endif %}>
+                <div class="tab-content h-auto bg-base-100 border-base-300 p-4">
+                    <p class="mb-2 text-sm opacity-70">
+                        A <a class="link" href="https://github.com/Jetlag-Europa/Searchlight" target="_blank" rel="noopener">Searchlight</a>
+                        game file. Its hiding zones become route points and its line layers lines. Searchlight
+                        has no network, so route points get no neighbours.
+                    </p>
+                    {% include "import_map_form.html" with form=searchlight_form importer="searchlight" %}
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <form method="post" enctype="multipart/form-data" class="card-body">
+            <h2 class="card-title">{{ title }}</h2>
+            {% if intro %}<p class="text-sm opacity-70">{{ intro }}</p>{% endif %}
+            {% csrf_token %}
+            {{ form }}
+            <div class="card-actions mt-2 justify-end">
+                {% if map %}<a href="{% url 'map.view' map.id %}" class="btn btn-ghost">Cancel</a>{% endif %}
+                <button type="submit" class="btn btn-primary">{{ submit }}</button>
+            </div>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

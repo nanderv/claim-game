@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Discord login failed · Claim Game{% endblock %}
+{% block content %}
+<div class="flex justify-center p-4">
+    <div class="card bg-base-100 w-full max-w-sm shadow">
+        <div class="card-body">
+            <h2 class="card-title">That didn't work</h2>
+            <p>{{ message }}</p>
+            <div class="card-actions justify-end">
+                <a href="{% if user.is_authenticated %}{% url 'account' %}{% else %}{% url 'login' %}{% endif %}" class="btn btn-primary">Back</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

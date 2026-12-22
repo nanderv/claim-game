@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule: {interval: monthly}
+  - package-ecosystem: gomod
+    directory: /eventer
+    schedule: {interval: monthly}
+  - package-ecosystem: npm
+    directory: /styles/config
+    schedule: {interval: monthly}
+  - package-ecosystem: docker
+    directories: [/, /eventer]
+    schedule: {interval: monthly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}

@@ -1,0 +1,4 @@
+{% load static %}{% comment %}A multiple select that static/js/tag-select.js turns into tags with a searchable dropdown (game.forms.TagSelectMultiple).{% endcomment %}<div data-tag-select>
+{% include "django/forms/widgets/select.html" %}
+</div>
+<script src="{% static 'js/tag-select.js' %}"></script>

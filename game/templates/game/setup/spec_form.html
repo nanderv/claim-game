@@ -1,0 +1,17 @@
+{% load static %}{% comment %}
+The fields of a goal or quest form (game/spec_forms.py): what every one has, then a description of the chosen
+spec and only the fields it takes. static/js/spec-form.js swaps them when another spec is picked.
+{% endcomment %}{% for error in form.non_field_errors %}
+<div role="alert" class="alert alert-error alert-soft mb-2"><span>{{ error }}</span></div>{% endfor %}
+{% for field in form.main_fields %}{{ field.as_field_group }}{% endfor %}
+{% with chosen=form.chosen_spec %}
+<div class="rounded-box bg-base-200 p-3 text-sm mt-2">
+    <p data-spec=""{% if chosen %} hidden{% endif %} class="opacity-70">Pick one to read what it means.</p>
+    {% for key, description in form.descriptions %}<p data-spec="{{ key }}"{% if key != chosen %} hidden{% endif %}>{{ description }}</p>
+    {% endfor %}
+</div>
+{% for field, specs in form.config_fields %}<div data-specs="{{ specs }}"{% if chosen not in specs.split %} hidden{% endif %}>{{ field.as_field_group }}</div>
+{% endfor %}{% endwith %}
+{% for field in form.hidden_fields %}{{ field }}{% endfor %}
+<script src="{% static 'js/spec-form.js' %}"></script>
+{% include "game/setup/route_point_map_scripts.html" %}

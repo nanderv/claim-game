@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Photo book page · {{ game.name }}{% endblock %}
+{% block content %}
+<div class="p-4 max-w-lg w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'game.setup.list' %}">Game setup</a></li>
+            <li><a href="{% url 'game.setup.edit' game.id %}#photobook">{{ game.name }}</a></li>
+            <li>{% if task %}Photo book page{% else %}New photo book page{% endif %}</li>
+        </ul>
+    </div>
+    <form method="post" class="card bg-base-100 shadow">
+        <div class="card-body">
+            <h1 class="card-title">{% if task %}Photo book page{% else %}New photo book page{% endif %}</h1>
+            <p class="text-sm opacity-70">
+                What the teams take a photo of for this page. Each team hands in its own photo, and the helpdesk
+                approves or rejects it.
+            </p>
+            {% csrf_token %}
+            {{ form }}
+            <div class="card-actions justify-between mt-2">
+                <a href="{% url 'game.setup.edit' game.id %}#photobook" class="btn btn-ghost">Cancel</a>
+                <button type="submit" class="btn btn-primary">{% if task %}Save page{% else %}Add page{% endif %}</button>
+            </div>
+        </div>
+    </form>
+    {% if task %}
+    <form method="post" action="{% url 'photobook.setup.task_delete' game.id task.id %}"
+          onsubmit="return confirm('Delete this page?')">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-error btn-outline btn-sm">Delete page</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

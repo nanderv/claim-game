@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<div class="flex justify-center p-4">
+    <div class="card bg-base-100 w-full max-w-sm shadow">
+        <form method="post" action="{% url 'login' %}" class="card-body">
+            <h2 class="card-title">Log in</h2>
+
+            {% if next %}
+                {% if user.is_authenticated %}
+                    <div role="alert" class="alert alert-warning alert-soft">
+                        <span>Your account doesn't have access to this page. Log in with an account that does.</span>
+                    </div>
+                {% else %}
+                    <p>Please log in to see this page.</p>
+                {% endif %}
+            {% endif %}
+
+            {% csrf_token %}
+            {{ form }}
+            <input type="hidden" name="next" value="{{ next }}">
+
+            <div class="card-actions mt-2 items-center justify-between">
+                {# The site sends no mail, so there is no reset link to send. #}
+                <span class="text-sm">Lost your password? Ask an organiser.</span>
+                <button type="submit" class="btn btn-primary">Log in</button>
+            </div>
+        </form>
+        {% if discord_login_enabled %}
+            <div class="card-body pt-0">
+                <div class="divider my-0">or</div>
+                <a href="{% url 'discord.login' %}{% if next %}?next={{ next|urlencode }}{% endif %}" class="btn btn-outline">
+                    Log in with Discord
+                </a>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

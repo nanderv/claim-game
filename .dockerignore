@@ -1,0 +1,20 @@
+# Only what the app image needs: the code, requirements.txt and default.env
+# (settings read it while collectstatic runs).
+.git
+.github
+.claude
+.idea
+.env
+.gitignore
+.pre-commit-config.yaml
+**/__pycache__
+**/*.pyc
+**/node_modules
+venv
+.venv
+db.sqlite3
+deploy
+eventer
+staticfiles
+media
+styles

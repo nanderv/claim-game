@@ -1,0 +1,13 @@
+{# The helpdesk (and spectators who watch every team) open any team's book; teams only ever see their own. #}
+{% if teams %}
+    <form method="get" action="{{ book_url }}" class="flex items-center gap-2">
+        <a href="{{ book_url }}" class="btn btn-sm btn-ghost">All books</a>
+        <label for="book-team" class="sr-only">Team</label>
+        <select id="book-team" name="team" class="select select-sm w-44" onchange="this.form.submit()">
+            {% for other in teams %}
+                <option value="{{ other.id }}"{% if team and other.id == team.id %} selected{% endif %}>{{ other.name }}</option>
+            {% endfor %}
+        </select>
+        <noscript><button type="submit" class="btn btn-sm">Open</button></noscript>
+    </form>
+{% endif %}

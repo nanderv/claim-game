@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="hero py-12">
+    <div class="hero-content text-center">
+        <div class="max-w-xl">
+            <h1 class="text-4xl font-bold">Claim Game</h1>
+            <p class="py-6">
+                Race your team across the map and claim route points before the others do.
+                Every claim shows up live on the map for all players.
+            </p>
+            {% if user.is_authenticated %}
+                <a href="{% url 'game.list' %}" class="btn btn-primary">See all games</a>
+                <a href="{% url 'map.list' %}" class="btn btn-ghost">Browse maps</a>
+            {% else %}
+                <a href="{% url 'login' %}" class="btn btn-primary">Log in to play</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{% if games %}
+<div class="grid gap-4 p-4 grid-cols-[repeat(auto-fill,minmax(min(22rem,100%),1fr))] w-full max-w-6xl mx-auto">
+    {% for game in games %}
+    <div class="card card-dash bg-base-100 min-w-0">
+        <div class="card-body">
+            <h2 class="card-title flex-wrap"><span class="min-w-0 [overflow-wrap:anywhere]">{{ game.name }}</span>{% if game.simulated %} <div class="badge badge-secondary">Simulated</div>{% endif %}</h2>
+            <p class="[overflow-wrap:anywhere]">{{ game.description }}</p>
+            {% include "game/schedule.html" %}
+            <div class="card-actions justify-end">
+                <a href="{% url 'game.view' game.id %}" class="btn btn-primary">To Map</a>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Not in an allowed server · Claim Game{% endblock %}
+{% block content %}
+<div class="flex justify-center p-4">
+    <div class="card bg-base-100 w-full max-w-sm shadow">
+        <div class="card-body">
+            <h2 class="card-title">Not in an allowed Discord server</h2>
+            <p>Logging in with Discord is for members of the game's Discord server. Join it and try again,
+                or log in with your username and password.</p>
+            <div class="card-actions justify-end">
+                <a href="{% url 'login' %}" class="btn btn-primary">Back to log in</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

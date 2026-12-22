@@ -1,0 +1,48 @@
+{% load tz %}
+<section class="card bg-base-100 shadow" id="drops">
+    <div class="card-body">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="card-title">Bounty drops</h2>
+            <a href="{% url 'bounties.setup.drop_create' game.id %}" class="btn btn-sm btn-primary">Add drop</a>
+        </div>
+        {% if game.simulated %}
+            <p class="text-sm opacity-70">Simulated game: drops only run by hand (“Drop now”). Their times count once the game is live.</p>
+        {% endif %}
+        {% if section.drops %}
+        {% timezone game.zoneinfo %}
+        <p class="text-sm opacity-70">Times in local time ({{ game.zoneinfo.key }}).</p>
+        <div class="overflow-x-auto">
+            <table class="table table-sm">
+                <thead><tr><th>When</th><th>Rules</th><th>Result</th><th></th></tr></thead>
+                <tbody>
+                {% for drop in section.drops %}
+                    <tr>
+                        <td>{% if drop.scheduled_at %}{{ drop.scheduled_at|date:"j M Y, H:i" }}{% else %}<span class="opacity-70">By hand</span>{% endif %}</td>
+                        <td>{% if drop.repeat_of %}<span class="badge badge-sm badge-ghost">Repeats {% if drop.repeat_of.scheduled_at %}{{ drop.repeat_of.scheduled_at|date:"j M H:i" }}{% else %}a drop by hand{% endif %}</span> {% endif %}{{ drop.rules_description }}</td>
+                        <td>
+                            {% if drop.executed_at %}
+                                Dropped {{ drop.executed_at|date:"j M H:i" }}: {{ drop.spawned.all|length }}
+                                {% if drop.note %}<div class="text-xs opacity-70">{{ drop.note }}</div>{% endif %}
+                            {% else %}<span class="badge badge-sm badge-ghost">pending</span>{% endif %}
+                        </td>
+                        <td class="text-right whitespace-nowrap">
+                            {% if not drop.executed_at %}
+                                <form method="post" action="{% url 'bounties.setup.drop_now' game.id drop.id %}" class="inline"
+                                      onsubmit="return confirm('Drop these bounties now?')">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-xs btn-warning">Drop now</button>
+                                </form>
+                                <a href="{% url 'bounties.setup.drop_edit' game.id drop.id %}" class="btn btn-xs">Edit</a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endtimezone %}
+        {% else %}
+            <p class="opacity-70">No bounty drops yet.</p>
+        {% endif %}
+    </div>
+</section>

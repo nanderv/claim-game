@@ -1,0 +1,1 @@
+{% comment %}Django renders time widgets as type="text" by default; use the browser's native time picker unless the widget sets its own type.{% endcomment %}{% if widget.type == "text" %}{% include "django/forms/widgets/input.html" with input_type="time" %}{% else %}{% include "django/forms/widgets/input.html" %}{% endif %}

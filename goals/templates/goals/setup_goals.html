@@ -1,0 +1,32 @@
+<section class="card bg-base-100 shadow" id="goals">
+    <div class="card-body">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="card-title">Goals</h2>
+            <a href="{% url 'goals.setup.goal_create' game.id %}" class="btn btn-sm btn-primary">Add goal</a>
+        </div>
+        <p class="text-sm opacity-70">
+            Every team plays for every goal: a team scores what the goal measures on the map, times its
+            multiplier. The score follows the map after every claim and unclaim.
+        </p>
+        {% if section.goals %}
+        <div class="overflow-x-auto">
+            <table class="table table-sm">
+                <thead><tr><th>Goal</th><th>Points per unit</th><th></th></tr></thead>
+                <tbody>
+                {% for goal in section.goals %}
+                    <tr>
+                        <td>{% if goal.name %}<span class="font-semibold">{{ goal.name }}</span><br><span class="opacity-70">{% endif %}{{ goal.get_measure_display }}{% if goal.targets %}: {{ goal.target_names|join:", " }}{% endif %}{% if goal.destinations %} → {{ goal.destination_names|join:", " }}{% endif %}{% for list in goal.lists %}{% if forloop.first %}: {% else %}, {% endif %}{{ list.name }}{% endfor %}{% if goal.name %}</span>{% endif %}</td>
+                        <td>× {{ goal.multiplier }}</td>
+                        <td class="text-right">
+                            <a href="{% url 'goals.setup.goal_edit' game.id goal.id %}" class="btn btn-xs">Edit</a>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+            <p class="opacity-70">No goals yet.</p>
+        {% endif %}
+    </div>
+</section>

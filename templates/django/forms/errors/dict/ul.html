@@ -1,0 +1,1 @@
+{% comment %}{{ form.errors }}: every field with its errors.{% endcomment %}{% if errors %}<ul class="{{ error_class }} text-error text-sm space-y-1">{% for field, error in errors %}<li><span class="font-semibold">{{ field }}</span>{{ error }}</li>{% endfor %}</ul>{% endif %}

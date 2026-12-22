@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Live location · Claim Game{% endblock %}
+{% block content %}
+<div class="p-4 max-w-4xl">
+    <h1 class="text-2xl font-semibold">Live location</h1>
+    <p class="mt-1 max-w-2xl">In live games your team's position comes from your phones. Set up one of these
+        on your phone before the game. You only need one; OwnTracks keeps working more reliably in the background.</p>
+</div>
+<script src="{% static 'vendor/qrcodejs/qrcode.min.js' %}"></script>
+<div class="flex flex-wrap items-start gap-4 px-4 pb-4">
+    <div id="owntracks" class="card bg-base-100 w-full max-w-md shadow">
+        <div class="card-body">
+            <h2 class="card-title">OwnTracks app</h2>
+            <p>A free app for Android and iPhone that reports your location in the background.</p>
+            {% if owntracks %}
+                {% with device=owntracks.device %}
+                <p>{% if device.last_fix_at %}Last location received {{ device.last_fix_at|timesince }} ago.
+                    {% else %}No location received yet.{% endif %}</p>
+                <ol class="list-decimal ml-5 space-y-2">
+                    <li>Install OwnTracks:
+                        <a class="link" href="{{ owntracks_android }}" target="_blank" rel="noopener">Android</a> ·
+                        <a class="link" href="{{ owntracks_ios }}" target="_blank" rel="noopener">iPhone</a>.</li>
+                    <li>On your phone, open this page and tap
+                        <a class="btn btn-primary btn-sm" href="{{ owntracks.link }}">Set up OwnTracks</a>
+                        <div class="text-sm opacity-60 mt-1">On a laptop? Scan this with your phone:</div>
+                        <div class="qr bg-white p-2 mt-1 w-fit" data-link="{{ owntracks.link }}"></div>
+                    </li>
+                    <li>Allow location <strong>all the time</strong> when the app asks, and turn off battery
+                        optimisation for OwnTracks (Settings → Apps → OwnTracks → Battery → Unrestricted).</li>
+                </ol>
+                <details class="mt-2">
+                    <summary class="cursor-pointer">Set it up by hand</summary>
+                    <p class="mt-2">In OwnTracks: Preferences → Connection → Mode <em>HTTP</em>, and:</p>
+                    <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 mt-1 text-sm">
+                        <dt>URL</dt><dd class="break-all font-mono">{{ owntracks.config.url }}</dd>
+                        <dt>Username</dt><dd class="font-mono">{{ owntracks.config.username }}</dd>
+                        <dt>Password</dt><dd class="break-all font-mono">{{ owntracks.config.password }}</dd>
+                    </dl>
+                    <p class="mt-2"><a class="link" href="{% url 'owntracks.config' %}">Download the settings file</a>
+                        (open it with OwnTracks).</p>
+                </details>
+                <form method="post" class="card-actions justify-end mt-2">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="owntracks_setup" class="btn btn-ghost btn-sm"
+                            title="The phone set up before stops reporting">New password</button>
+                    <button type="submit" name="action" value="owntracks_remove" class="btn btn-ghost btn-sm">Remove</button>
+                </form>
+                {% endwith %}
+            {% else %}
+                <form method="post" class="card-actions">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="owntracks_setup" class="btn btn-primary">Set up OwnTracks</button>
+                </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <div id="telegram" class="card bg-base-100 w-full max-w-md shadow">
+        <div class="card-body">
+            <h2 class="card-title">Telegram</h2>
+            <p>Share your live location with the game's Telegram bot. No extra app if you already use Telegram,
+                but on some phones Telegram pauses sharing in the background.</p>
+            {% if not telegram_configured %}
+                <div role="alert" class="alert alert-warning">The Telegram bot is not set up on this server yet.</div>
+            {% elif telegram_account %}
+                <p>Linked to <strong>{{ telegram_account.telegram_name|default:telegram_account.telegram_user_id }}</strong>
+                    since {{ telegram_account.linked_at|date:"Y-m-d H:i" }}.
+                    {% if telegram_account.last_fix_at %}Last location received {{ telegram_account.last_fix_at|timesince }} ago.{% endif %}</p>
+                <p>When a game starts, open <a class="link" href="{{ bot_url }}">@{{ bot_username }}</a> and share
+                    your live location: 📎 → Location → <em>Share my live location</em>, for the longest time offered.</p>
+                <form method="post" class="card-actions justify-end">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="telegram_unlink" class="btn btn-ghost btn-sm">Unlink</button>
+                </form>
+            {% elif telegram_link %}
+                <p>Open this link on your phone and press <em>Start</em>. It works once, for 10 minutes.</p>
+                <a class="btn btn-primary" href="{{ telegram_link }}" target="_blank" rel="noopener">Open @{{ bot_username }}</a>
+                <p class="text-sm opacity-60">On a laptop? Scan this with your phone's camera:</p>
+                <div class="qr self-center bg-white p-2" data-link="{{ telegram_link }}"></div>
+            {% else %}
+                <form method="post" class="card-actions">
+                    {% csrf_token %}
+                    <button type="submit" name="action" value="telegram_link" class="btn btn-primary">Connect Telegram</button>
+                </form>
+            {% endif %}
+        </div>
+    </div>
+</div>
+<div class="px-4 pb-4 max-w-4xl" id="privacy">
+    <h2 class="text-lg font-semibold">What happens with your location</h2>
+    <ul class="list-disc ml-5 mt-1 space-y-1 max-w-2xl">
+        <li>Only locations sent while one of your games is running are kept. Before and after,
+            they are dropped as they arrive.</li>
+        <li>During the game your team, the helpdesk and the organisers see where you are. Your team's position
+            (the average of its phones) is shown to the other teams too if the game is set up that way.</li>
+        <li>Your own locations disappear from the map when the game ends, and are deleted
+            {{ purge_after_days }} days later. Your team's positions and claims stay, as the game's results.</li>
+        <li>With Telegram, Telegram itself also gets the location you share with the bot.</li>
+        <li>To stop sharing, stop OwnTracks or the live location in Telegram, or disconnect them here.
+            To have your account and location data deleted, ask an organiser.</li>
+    </ul>
+</div>
+<script>
+    for (const qr of document.querySelectorAll(".qr")) {
+        if (window.QRCode) new QRCode(qr, {text: qr.dataset.link, width: 192, height: 192, correctLevel: QRCode.CorrectLevel.L});
+    }
+</script>
+{% endblock %}

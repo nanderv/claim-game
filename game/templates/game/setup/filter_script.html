@@ -1,0 +1,14 @@
+{# Inputs with data-filter="<selector>" hide the labels in that checkbox list that do not match. #}
+<script>
+    document.querySelectorAll("[data-filter]").forEach((input) => {
+        const list = document.querySelector(input.dataset.filter);
+        if (!list) return;
+        input.addEventListener("input", () => {
+            const query = input.value.trim().toLowerCase();
+            list.querySelectorAll("label").forEach((label) => {
+                const checked = label.querySelector("input")?.checked;
+                label.hidden = query !== "" && !checked && !label.textContent.toLowerCase().includes(query);
+            });
+        });
+    });
+</script>

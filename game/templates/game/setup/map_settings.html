@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Map settings · {{ game.name }}{% endblock %}
+{% block content %}
+<div class="p-4 max-w-lg w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'game.setup.list' %}">Game setup</a></li>
+            <li><a href="{% url 'game.setup.edit' game.id %}">{{ game.name }}</a></li>
+            <li>Map settings</li>
+        </ul>
+    </div>
+    <form method="post" class="card bg-base-100 shadow">
+        <div class="card-body">
+            <h1 class="card-title">Map settings</h1>
+            <p class="text-sm opacity-70">How this game draws its map. Each one follows the map’s own setting ({{ game.map.name }}) unless you switch it on or off here.</p>
+            {% csrf_token %}
+            {{ form.non_field_errors }}
+            {% for field in form %}
+                {{ field.as_field_group }}
+            {% endfor %}
+            <div class="card-actions justify-between mt-2">
+                <a href="{% url 'game.setup.edit' game.id %}" class="btn btn-ghost">Cancel</a>
+                <button type="submit" class="btn btn-primary">Save map settings</button>
+            </div>
+        </div>
+    </form>
+</div>
+{% endblock %}

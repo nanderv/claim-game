@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="grid gap-4 p-4 grid-cols-[repeat(auto-fill,minmax(min(22rem,100%),1fr))]">
+    {% for map in maps %}
+    <div class="card card-dash bg-base-100 min-w-0">
+        <div class="card-body">
+            <h2 class="card-title flex-wrap">
+                <span class="min-w-0 [overflow-wrap:anywhere]">{{ map.name }}</span>
+                {% if map.latest %}<span class="badge badge-ghost" title="The latest version of the map's places">{{ map.latest.label }}</span>{% endif %}
+                {% if map.latest_in_use %}<span class="badge badge-neutral" title="Games play on the latest version, so it cannot be edited. Make a new version to change the map.">In use</span>{% endif %}
+            </h2>
+            <div class="card-actions justify-end">
+                {% if perms.map.change_map %}
+                    <a href="{% url 'map.edit' map.id %}" class="btn btn-ghost">Edit</a>
+                    <a href="{% url 'map.versions' map.id %}" class="btn btn-ghost">Versions</a>
+                    <a href="{% url 'map.reimport' map.id %}" class="btn btn-ghost" title="Import new files into a new version">Re-import</a>
+                    {% if not map.latest_in_use %}
+                        <a href="{% url 'map.editor' map.id %}" class="btn btn-ghost">Edit on map</a>
+                    {% endif %}
+                {% endif %}
+                {% if perms.map.add_map %}
+                    <a href="{% url 'map.copy' map.id %}" class="btn btn-ghost">Copy</a>
+                {% endif %}
+                <a href="{% url 'map.view' map.id %}" class="btn btn-primary">View map</a>
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <p>There are no maps yet.</p>
+    {% endfor %}
+</div>
+{% if perms.map.add_map %}
+    <div class="m-4"><a href="{% url 'map.import' %}" class="btn btn-ghost">Import a map</a></div>
+{% endif %}
+{% endblock %}

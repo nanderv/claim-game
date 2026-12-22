@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Join Claim Game{% endblock %}
+{% block head %}
+    {# Shown as the link preview when the invite is pasted in Discord. #}
+    <meta property="og:title" content="You're invited to Claim Game">
+    <meta property="og:description" content="Create an account and race your team across the map to claim route points.">
+    <meta property="og:type" content="website">
+{% endblock %}
+{% block content %}
+<div class="flex justify-center p-4">
+    <div class="card bg-base-100 w-full max-w-sm shadow">
+        {% if already_logged_in %}
+            <div class="card-body">
+                <h2 class="card-title">You already have an account</h2>
+                <p>You're logged in as {{ user.get_username }}. Log out first to create another account with this invite.</p>
+                <div class="card-actions justify-end">
+                    <a href="{% url 'game.list' %}" class="btn btn-primary">To the games</a>
+                </div>
+            </div>
+        {% else %}
+            <form method="post" class="card-body">
+                <h2 class="card-title">Join Claim Game</h2>
+                <p>You've been invited. Pick a username and password to create your account.</p>
+                {% csrf_token %}
+                {{ form }}
+                <div class="card-actions mt-2 items-center justify-between">
+                    <a class="link text-sm" href="{% url 'login' %}">I already have an account</a>
+                    <button type="submit" class="btn btn-primary">Create account</button>
+                </div>
+            </form>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

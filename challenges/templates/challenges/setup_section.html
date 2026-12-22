@@ -1,0 +1,36 @@
+{# The challenges' card on the game's setup page (challenges/feature.py setup_section). #}
+<section class="card bg-base-100 shadow" id="challenges">
+    <div class="card-body">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="card-title">Challenges</h2>
+            <a href="{% url 'challenges.setup.editor' game.id %}" class="btn btn-sm btn-primary">Edit challenges</a>
+        </div>
+        <p class="text-sm opacity-70">
+            Challenges with a reward, optionally pinned to a spot on the map. The helpdesk drops them during
+            the game (“Drop challenges”, a number at a time, picked at random) and awards them to teams.
+            {% if section.settings.team_reports %}Teams report the challenges they did ({{ game.get_reward_approval_display|lower }}).{% endif %}
+            {% if section.settings.one_team_at_a_time %}One team at a time tries a challenge.{% endif %}
+        </p>
+        {% if section.count %}
+            <p>{{ section.count }} challenge{{ section.count|pluralize }}{% if section.dropped %}, {{ section.dropped }} dropped{% endif %}.</p>
+        {% else %}
+            <p class="opacity-70">No challenges yet.</p>
+        {% endif %}
+
+        {% if section.settings.sheet_url %}
+            <p class="text-sm">
+                Synced with <a href="{{ section.settings.sheet_url }}" class="link" target="_blank" rel="noopener">a Google Sheet</a>
+                ({{ section.settings.get_sheet_mode_display|lower }}){% if section.settings.sheet_synced_at %}, last on {{ section.settings.sheet_synced_at|date:"j M Y H:i" }}{% endif %}.
+                Unlink it under “Edit challenges”.
+            </p>
+            <form method="post" action="{% url 'challenges.setup.sheet_sync' game.id %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-primary">Sync now</button>
+            </form>
+        {% elif section.sheets_configured %}
+            <p class="text-sm opacity-70">You can keep the challenges in a Google Sheet: link one under “Edit challenges”.</p>
+        {% else %}
+            <p class="text-sm opacity-70">Syncing with a Google Sheet is off on this server: set GOOGLE_SERVICE_ACCOUNT_B64 in its .env and redeploy.</p>
+        {% endif %}
+    </div>
+</section>

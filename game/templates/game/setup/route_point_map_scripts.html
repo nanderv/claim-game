@@ -1,0 +1,9 @@
+{% load static %}{# Route points can be picked on the map: static/js/route-point-map.js opens it in a modal. #}
+<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}"/>
+<script src="{% static 'vendor/leaflet/leaflet.js' %}"></script>
+<script src="{% static 'vendor/leaflet-semicircle/Semicircle.js' %}"></script>
+{{ map_tiles|json_script:"map-tiles" }}
+{{ game.terms|json_script:"route-point-map-vocabulary" }}
+{{ game.map_display_settings|json_script:"route-point-map-settings" }}
+<script src="{% static 'js/map.js' %}"></script>
+<script src="{% static 'js/route-point-map.js' %}"></script>

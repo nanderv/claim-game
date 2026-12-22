@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}{% block heading %}{% endblock %} · Claim Game{% endblock %}
+{% block content %}
+{# Shared layout for the 400/403/404/500 pages: a hero centred in the space below the navbar. #}
+<div class="hero flex-1 px-4 py-12">
+    <div class="hero-content text-center">
+        <div class="max-w-md">
+            <p class="text-8xl font-black text-secondary tabular-nums">{% block code %}{% endblock %}</p>
+            <h1 class="mt-4 text-3xl font-bold">{% block heading_text %}{% endblock %}</h1>
+            <p class="py-6 text-base opacity-80">{% block message %}{% endblock %}</p>
+            <div class="flex flex-wrap justify-center gap-2">
+                {% block actions %}
+                    <a href="{% url 'home' %}" class="btn btn-primary">Back to home</a>
+                    <a href="{% url 'game.list' %}" class="btn btn-ghost">See all games</a>
+                {% endblock %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

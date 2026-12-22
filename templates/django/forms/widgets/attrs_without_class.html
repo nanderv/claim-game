@@ -1,0 +1,1 @@
+{% comment %}Like Django's attrs.html, but leaves out "class": the widget templates merge it into their own class attribute.{% endcomment %}{% for name, value in widget.attrs.items %}{% if name != "class" and value is not False %} {{ name }}{% if value is not True %}="{{ value|stringformat:'s' }}"{% endif %}{% endif %}{% endfor %}

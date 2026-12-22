@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="flex justify-center p-4">
+    <div class="card bg-base-100 w-full max-w-lg shadow">
+        <form method="post" class="card-body">
+            <h2 class="card-title">{{ title }}</h2>
+            <p class="text-sm opacity-70">
+                Say what each layer of <span class="font-semibold">{{ upload.file_name }}</span> is for. Zones
+                come from shapes: polygons, or lines that end where they start; route points and landmarks from points. A route point gets the lines that pass
+                close by, and the route points next to it along them become its neighbours. Big zones are shapes
+                that group the zones; without them each zone is its own big zone. Landmarks take their layer's
+                name as their category.
+            </p>
+            {% if map %}
+            <p class="text-sm opacity-70">
+                Route points, landmarks, zones and lines with the same name keep their id, so games on this map
+                keep their claims and positions. What the file no longer has is removed, unless a game still uses it.
+            </p>
+            {% endif %}
+            {% csrf_token %}
+            {{ form }}
+            <div class="card-actions mt-2 justify-end">
+                <a href="{{ back }}" class="btn btn-ghost">Other file</a>
+                <button type="submit" class="btn btn-primary">{{ submit }}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
