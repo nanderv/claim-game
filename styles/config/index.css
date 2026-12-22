@@ -215,3 +215,8 @@ ul.series_tree:before {
 	top: 0px;
 	width: 100%;
 }
+/* daisyUI 5.8 gives ghost buttons the base text colour, so on a dark navbar
+   they turned dark on dark. Let them inherit the surrounding colour again. */
+.btn-ghost {
+	--btn-rest-fg: currentColor;
+}
