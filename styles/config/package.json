@@ -3,7 +3,7 @@
     "build": "postcss index.css -o ../../static/css/tailwind.gen.css"
   },
   "devDependencies": {
-    "daisyui": "^5.0.35",
+    "daisyui": "^5.8.3",
     "tailwindcss": "^4.1.7"
   },
   "dependencies": {
