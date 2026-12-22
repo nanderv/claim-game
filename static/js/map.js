@@ -36,6 +36,14 @@ const PANEL_BOTTOM_GAP_PX = 24; // a panel stops this far above the map's bottom
 const PANEL_MIN_HEIGHT_PX = 160;
 const HIGHLIGHT_MARGIN_PX = 5; // a highlight ring (setHighlight) sits this far outside the circle ...
 const HIGHLIGHT_MIN_RADIUS_PX = 7; // ... and is at least this big
+// What is selected (setSelected, or a zone or line whose popup is open): blue with a white edge, so it
+// shows on any team or zone colour. Its ring goes outside a highlight ring, so both can show.
+const SELECTED_COLOR = "#1d4ed8";
+const SELECTED_WEIGHT_PX = 4;
+const SELECTED_EDGE_PX = 2; // white on both sides
+const SELECTED_MARGIN_PX = 12;
+const SELECTED_PIN_RADIUS_PX = 25; // around a bounty's or challenge's pin ...
+const SELECTED_PIN_OFFSET_PX = 18; // ... whose middle is this far above its spot
 const CLAIM_NUMBER_DISTANCE = 0.55; // how far out from the centre a slice's number sits, as a share of the radius
 
 class MapView {
@@ -56,6 +64,7 @@ class MapView {
         this.zoneNames = new Map();
         this.zoneRawNames = new Map(); // zone id -> its own name, as goals and quests name it
         this.highlights = new Map(); // what lights up (setHighlight) -> [{ids, color}]
+        this.selected = null; // {kind, id} of the place ringed as selected (setSelected)
         this.lines = []; // [{data, polyline}]
         this.leaflet = L.map(elementId);
         // The server's tile settings (MAP_TILES in settings.py), from the page.
@@ -95,6 +104,15 @@ class MapView {
         highlightPane.style.zIndex = 410;
         highlightPane.style.pointerEvents = "none";
         this.highlightLayer = L.layerGroup().addTo(this.leaflet);
+        this.selectedLayer = L.layerGroup().addTo(this.leaflet);
+        // Without a card (setCard) the selected place is the one whose popup is open.
+        this.leaflet.on("popupopen", ({popup}) => {
+            const place = this.placeOfPopup(popup);
+            if (place) this.setSelected(place);
+        });
+        this.leaflet.on("popupclose", ({popup}) => {
+            if (this.placeOfPopup(popup)) this.setSelected(null);
+        });
         this.claimNumberLayer = L.layerGroup().addTo(this.leaflet);
         this.leaflet.createPane("members").style.zIndex = 640;
         this.trailLayer = L.layerGroup().addTo(this.leaflet);
@@ -138,10 +156,11 @@ class MapView {
         // Without showZones the zones are not drawn; route point popups can still name them.
         for (const zone of showZones ? data.zones : []) {
             // A zone without a colour (Zone.color) keeps Leaflet's default blue.
-            L.geoJSON({type: "Feature", properties: zone.properties, geometry: zone.geometry},
-                zone.color ? {style: {color: zone.color, fillColor: zone.color}} : {})
+            const feature = {type: "Feature", properties: zone.properties, geometry: zone.geometry};
+            const layer = L.geoJSON(feature, zone.color ? {style: {color: zone.color, fillColor: zone.color}} : {})
                 .bindPopup(textElement("div", this.zoneNames.get(zone.id)))
                 .addTo(this.leaflet);
+            this.outlineWhileOpen(layer, (style) => L.geoJSON(feature, {...style, style: {...style, fill: false}}));
         }
 
         this.lines = [];
@@ -158,6 +177,7 @@ class MapView {
             });
             if (this.showLines) {
                 polyline.bindPopup(textElement("div", line.name));
+                this.outlineWhileOpen(polyline, (style) => L.polyline(polyline.getLatLngs(), style), polyline.options.weight);
             }
             polyline.addTo(this.leaflet);
             this.lines.push({data: line, polyline});
@@ -377,6 +397,7 @@ class MapView {
                 this.labelLayer.removeLayer(label);
             }
         }
+        this.drawSelected(); // its ring is sized to the circle too
     }
 
     /**
@@ -488,6 +509,52 @@ class MapView {
                 }).addTo(this.highlightLayer);
             }
         }
+    }
+
+    /** Ring the selected place ({kind, id}), or none for null. */
+    setSelected(place) {
+        this.selected = place;
+        this.drawSelected();
+    }
+
+    drawSelected() {
+        this.selectedLayer.clearLayers();
+        const {kind, id} = this.selected ?? {};
+        const entry = this.placesOf(kind).get(id);
+        if (!entry) return;
+        let center = entry.marker.getLatLng();
+        let radius = SELECTED_PIN_RADIUS_PX;
+        if (kind === "route_point") {
+            radius = this.routePointPixels(entry.marker) + SELECTED_MARGIN_PX;
+        } else {
+            // A pin's tip is on its spot: ring the whole pin.
+            const point = this.leaflet.latLngToLayerPoint(center).subtract([0, SELECTED_PIN_OFFSET_PX]);
+            center = this.leaflet.layerPointToLatLng(point);
+        }
+        for (const style of selectedStyles()) {
+            L.circleMarker(center, {...style, pane: "highlights", radius, fill: false}).addTo(this.selectedLayer);
+        }
+    }
+
+    /**
+     * Outline a zone or line while its popup is open. `draw` makes its shape again in a given
+     * style. It goes under the map's lines and route points, so around a line it has to be
+     * wider than the line's own `width` in pixels.
+     */
+    outlineWhileOpen(layer, draw, width = 0) {
+        const outline = L.layerGroup(selectedStyles(width).map((style) => draw({...style, pane: "trails"})));
+        layer.on("popupopen", () => outline.addTo(this.leaflet));
+        layer.on("popupclose", () => outline.remove());
+    }
+
+    /** The place ({kind, id}) a popup belongs to, or null (a zone's or line's). */
+    placeOfPopup(popup) {
+        for (const kind of ["route_point", "bounty", "challenge"]) {
+            for (const [id, {marker}] of this.placesOf(kind)) {
+                if (marker.getPopup() === popup) return {kind, id};
+            }
+        }
+        return null;
     }
 
     /** Ids of a route point's neighbours ({id, name}) that are on the map. */
@@ -720,6 +787,17 @@ class MapView {
 }
 
 const STALE_OPACITY = 0.4;
+
+/** The strokes that mark something as selected, bottom first; around a line `width` pixels wide, or on an edge. */
+function selectedStyles(width = 0) {
+    // Around a line the colour shows on both sides of it, so it needs twice the weight.
+    const weight = width ? width + 2 * SELECTED_WEIGHT_PX : SELECTED_WEIGHT_PX;
+    const style = {opacity: 1, interactive: false};
+    return [
+        {...style, color: "#ffffff", weight: weight + 2 * SELECTED_EDGE_PX},
+        {...style, color: SELECTED_COLOR, weight},
+    ];
+}
 
 /**
  * Give a marker its popup content. Coin and position events re-render popups

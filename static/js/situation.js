@@ -5,7 +5,7 @@
  *
  * - A place someone tapped (route point, bounty or challenge) shows with all its details and
  *   actions, as its popup did: MapView sends a place's content here whenever it changes
- *   (MapView.setCard). ✕ goes back to the default.
+ *   (MapView.setCard), and the map rings it. ✕ goes back to the default.
  * - Otherwise a team sees, in this order: a reward to pick on the map (tap a route point for
  *   it), or the nearest place to its position with its distance and its main button or why
  *   not ("here" in place of the distance when the team is within the claim distance). Tapping the name opens it.
@@ -62,15 +62,12 @@ class SituationCard {
     }
 
     render() {
-        if (this.selected) {
-            if (!this.map.placesOf(this.selected.kind).has(this.selected.id)) {
-                this.selected = null; // e.g. a bounty someone just won
-            } else {
-                this.renderSelected();
-                return;
-            }
+        if (this.selected && !this.map.placesOf(this.selected.kind).has(this.selected.id)) {
+            this.selected = null; // e.g. a bounty someone just won
         }
-        this.renderDefault();
+        this.map.setSelected(this.selected); // ringed on the map while the card shows it
+        if (this.selected) this.renderSelected();
+        else this.renderDefault();
     }
 
     renderSelected() {
