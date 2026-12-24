@@ -2722,7 +2722,7 @@ class GameLayer {
     async askMove(place, teamId = null) {
         const [kind, id] = placeOf(place);
         const spot = this.map.placesOf(kind).get(id)?.data;
-        const estimated = spot && this.travelTo(teamId ?? this.myTeam, spot, Infinity);
+        const estimated = spot && this.travelSpeed && this.travelTo(teamId ?? this.myTeam, spot, Infinity);
         if (!spot || (!this.clock && !estimated)) return this.move(place, teamId);
 
         const when = document.createElement("input");
@@ -2801,41 +2801,46 @@ class GameLayer {
 
     /**
      * How far `spot` is for a team along the map's lines (travel.js) and how long that takes at the game's
-     * travel speed: {before, meters, straight, stops, minutes} (`TravelNetwork.between`), or null without a speed or a place to come from.
-     * The team comes from where it is by `at`: its last planned move before then (`before`), or else
-     * where it is now.
+     * travel speed: {before, meters, straight, stops, minutes} (`TravelNetwork.between`), or null without a place to come from.
+     * Without a speed `minutes` is null. The team comes from where it is by `at`: its last planned move before
+     * then (`before`), or else where it is now.
      */
     travelTo(teamId, spot, at) {
-        if (!this.travelSpeed) return null;
         const before = [...this.plannedMoves.values()]
-            .filter((move) => move.team === teamId && new Date(move.at).getTime() <= at)
+            .filter((move) => move.team === teamId && new Date(move.at).getTime() < at)
             .sort((a, b) => new Date(a.at) - new Date(b.at) || a.id - b.id).at(-1);
         const from = before ?? this.positions.get(teamId);
         if (from?.latitude == null) return null;
         this.travelNetwork ??= new TravelNetwork(
             [...this.map.routePoints.values()].map(({data}) => data), this.map.lines.map(({data}) => data));
         const way = this.travelNetwork.between(from, spot);
-        return {before, ...way, minutes: way.meters / 1000 / this.travelSpeed * 60};
+        return {before, ...way, minutes: this.travelSpeed ? way.meters / 1000 / this.travelSpeed * 60 : null};
     }
 
-    /** When a team can be at `spot`, after all it has planned; without an estimate PLAN_AHEAD_MS from now. */
+    /** When a team can be at `spot`, after all it has planned; without an estimate PLAN_AHEAD_MS after that. */
     suggestedArrival(teamId, spot) {
         const travel = this.travelTo(teamId, spot, Infinity);
         if (!travel) return this.now() + PLAN_AHEAD_MS;
         const leaves = Math.max(this.now(), travel.before ? new Date(travel.before.at).getTime() : 0);
+        if (travel.minutes === null) return leaves + PLAN_AHEAD_MS;
         // Whole minutes, as the input has them: rounded up, and still to come.
         const minute = 60 * 1000;
-        return Math.max(Math.ceil((leaves + travel.minutes * minute) / minute) * minute, this.now() + minute);
+        return Math.max(Math.ceil((leaves + travel.minutes * minute) / minute) * minute, leaves + minute);
     }
 
     /**
      * When a team that arrives at `arrival` passes each stop on its way (`travel`, from `travelTo`):
      * [{id, at}]. It leaves as late as it can at the travel speed; with too little time for that it leaves
-     * right away (or from its planned move before) and goes faster.
+     * right away (or from its planned move before) and goes faster. Without a speed the stops are spread
+     * evenly over all the time there is.
      */
     stopTimes(travel, arrival) {
         // A little from now: the clock runs on while the page sends them.
         const earliest = Math.max(this.now() + 5000, travel.before ? new Date(travel.before.at).getTime() : 0);
+        if (travel.minutes === null) {
+            const step = Math.max(0, arrival - earliest) / (travel.stops.length + 1);
+            return travel.stops.map(({id}, i) => ({id, at: arrival - step * (travel.stops.length - i)}));
+        }
         const leaves = Math.min(arrival, Math.max(earliest, arrival - travel.minutes * 60 * 1000));
         return travel.stops.map(({id, meters}) => ({id, at: leaves + (arrival - leaves) * meters / travel.meters}));
     }
@@ -2843,7 +2848,7 @@ class GameLayer {
     /** `travelTo` in words, or "" without an estimate. */
     travelEstimate(teamId, spot, at) {
         const travel = this.travelTo(teamId, spot, at);
-        if (!travel) return "";
+        if (!travel || travel.minutes === null) return "";
         const {before, meters, straight} = travel;
         const minutes = Math.round(travel.minutes);
         const distance = `${(meters / 1000).toFixed(1)} km${straight ? " in a straight line" : ""}`;
