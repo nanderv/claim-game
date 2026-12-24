@@ -20,7 +20,7 @@ from game.models import Game, GameAction, PlannedMove, Team, TeamPosition
 
 PLAN_EVENT = "move.plan"
 CANCEL_EVENT = "move.cancel"
-MAX_PLANNED = 50  # per team
+MAX_PLANNED = 200  # per team; a move planned with its intermediate stops is one for each
 
 
 class MoveError(Exception):

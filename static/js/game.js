@@ -31,7 +31,8 @@
  * wins at once and the helpdesk can undo it.
  *
  * Team positions: in simulated games players put their team on a route point,
- * bounty or challenge (with a location) with "Move my team here"; the helpdesk can move any team. Teams
+ * bounty or challenge (with a location) with "Move my team here"; the helpdesk can move any team.
+ * With a travel speed or a clock of its own in the game, a dialog asks first: travel or instantly (askMove). Teams
  * go stop by stop along the tram network, so the trail shows a route (routeTo). In live
  * games nobody can move a team, not even the helpdesk: positions come from
  * players' phones (the Telegram bot). The team marker is the average of its
@@ -2653,32 +2654,28 @@ class GameLayer {
             actions.append(textElement("p", `Here: ${others.join(", ")}`));
         }
 
+        // A team that is here can plan to be here again once it has other plans.
+        const canMove = (id) => !here.includes(id) || [...this.plannedMoves.values()].some((move) => move.team === id);
         if (this.moving) {
             actions.append(button("Moving…", null));
         } else if (!this.simulated) {
             // Live games: positions come from the tracker; nobody moves teams.
         } else if (this.isHelpdesk) {
-            const movable = [...this.teams.values()].filter((t) => !here.includes(t.id));
+            const movable = [...this.teams.values()].filter((t) => canMove(t.id));
             if (movable.length > 0) {
                 actions.append(textElement("p", "Helpdesk: move team here"));
                 for (const t of movable) {
-                    actions.append(teamButton(t, () => this.move(place, t.id)));
+                    actions.append(teamButton(t, () => this.askMove(place, t.id)));
                 }
             }
-        } else if (this.myTeam !== null && !here.includes(this.myTeam)) {
-            actions.append(button("Move my team here", () => this.move(place)));
+        } else if (this.myTeam !== null && canMove(this.myTeam)) {
+            actions.append(button("Move my team here", () => this.askMove(place)));
         }
         if (this.clock) {
             const spot = this.map.placesOf(placeOf(place)[0]).get(placeOf(place)[1])?.data;
             const planned = [...this.plannedMoves.values()].filter((move) => spot
                 && move.latitude === spot.latitude && move.longitude === spot.longitude);
             if (planned.length > 0) actions.append(this.plannedList(planned, {places: false}));
-            if (spot && (this.isHelpdesk || this.myTeam !== null)) {
-                const later = button(this.isHelpdesk ? "Move a team here later…" : "Move here later…",
-                    () => this.planMove(place, spot), "btn-outline");
-                later.classList.add("mt-1", "ml-1");
-                actions.append(later);
-            }
         }
         return actions.childElementCount > 0 ? actions : null;
     }
@@ -2715,8 +2712,18 @@ class GameLayer {
         return list;
     }
 
-    /** Ask when the team (for the helpdesk: which team) will be at a place, and plan that. */
-    async planMove(place, spot) {
+    /**
+     * Move a team (the helpdesk: `teamId`, which it can still change) to a place. Where there is something
+     * to tell or pick first, a dialog asks: with a clock of its own in the game, whether the team travels
+     * there, arriving at a time that can be changed, or is there instantly; without one, only how far it
+     * is at the game's travel speed. Otherwise the team moves at once.
+     */
+    async askMove(place, teamId = null) {
+        const [kind, id] = placeOf(place);
+        const spot = this.map.placesOf(kind).get(id)?.data;
+        const estimated = spot && this.travelTo(teamId ?? this.myTeam, spot, Infinity);
+        if (!spot || (!this.clock && !estimated)) return this.move(place, teamId);
+
         const when = document.createElement("input");
         when.type = "datetime-local";
         when.className = "input w-full";
@@ -2725,12 +2732,24 @@ class GameLayer {
         const team = document.createElement("select");
         team.className = "select w-full";
         for (const t of this.teams.values()) team.append(new Option(t.name, t.id));
+        if (this.isHelpdesk) team.value = teamId;
         const estimate = note("");
         estimate.setAttribute("aria-live", "polite");
         const mover = () => this.isHelpdesk ? Number(team.value) : this.myTeam;
+        const withStops = document.createElement("input");
+        withStops.type = "checkbox";
+        withStops.className = "checkbox checkbox-sm";
+        const stopsText = textElement("span", "");
+        const stopsField = document.createElement("label");
+        stopsField.className = "flex items-center gap-2";
+        stopsField.append(withStops, stopsText);
         const showEstimate = () => {
-            estimate.textContent = this.travelEstimate(mover(), spot, new Date(when.value).getTime());
+            const at = this.clock ? new Date(when.value).getTime() : Infinity;
+            estimate.textContent = this.travelEstimate(mover(), spot, at);
             estimate.classList.toggle("hidden", !estimate.textContent);
+            const stops = this.travelTo(mover(), spot, at)?.stops.length ?? 0;
+            stopsText.textContent = `Also plan intermediate stops (${stops})`;
+            stopsField.style.display = stops > 0 ? "" : "none";
         };
         // The time it takes to get there is only proposed: another team's replaces it until a time is picked.
         let picked = false;
@@ -2744,29 +2763,41 @@ class GameLayer {
         });
         team.addEventListener("change", suggest);
         suggest();
+        const who = this.isHelpdesk ? "the team" : "your team";
         const answer = await openDialog({
-            title: `Move to ${spot.name} later`,
+            title: `Move to ${spot.name}`,
             body: [
-                textElement("p", `It is ${dateTimeText(new Date(this.now()))} in the game. When the clock gets to the time you pick, `
-                    + `${this.isHelpdesk ? "the team" : "your team"} moves here.`),
+                ...(this.clock ? [textElement("p", `It is ${dateTimeText(new Date(this.now()))} in the game. Travelling, `
+                    + `${who} gets here when the clock reaches the time you pick.`)] : []),
                 ...(this.isHelpdesk ? [dialogField("Team", team)] : []),
-                dialogField("Time in the game", when),
+                ...(this.clock ? [dialogField("Arrives at (time in the game)", when)] : []),
                 estimate,
+                ...(this.clock ? [stopsField] : []),
             ],
             actions: [{label: "Cancel", value: () => null},
-                {label: "Plan move", primary: true, value: () => ({at: when.value, team: team.value})}],
+                ...(this.clock ? [
+                    {label: "Instantly", kind: "btn-outline", value: () => ({team: mover()})},
+                    {label: "Travel", primary: true, value: () => ({team: mover(), at: when.value, withStops: withStops.checked})},
+                ] : [{label: "Move", primary: true, value: () => ({team: mover()})}])],
         });
-        if (!answer?.at) return;
-        const [kind, id] = placeOf(place);
-        const body = new URLSearchParams({[kind]: id, at: new Date(answer.at).toISOString()});
-        if (this.isHelpdesk) body.set("team", answer.team);
-        const result = await this.post(this.config.positionUrl, body);
-        if (result) this.apply(result);
+        if (!answer) return;
+        if (!answer.at) return this.move(place, this.isHelpdesk ? answer.team : null);
+        const arrival = new Date(answer.at).getTime();
+        const travel = answer.withStops ? this.travelTo(answer.team, spot, arrival) : null;
+        const stops = travel ? this.stopTimes(travel, arrival) : [];
+        // Where it is going first: when a stop is refused, the team still gets there.
+        for (const step of [{[kind]: id, at: arrival}, ...stops.map((stop) => ({route_point: stop.id, at: stop.at}))]) {
+            const body = new URLSearchParams({...step, at: new Date(step.at).toISOString()});
+            if (this.isHelpdesk) body.set("team", answer.team);
+            const result = await this.post(this.config.positionUrl, body);
+            if (!result) break; // the user was told what went wrong
+            this.apply(result);
+        }
     }
 
     /**
      * How far `spot` is for a team along the map's lines (travel.js) and how long that takes at the game's
-     * travel speed: {before, meters, straight, minutes}, or null without a speed or a place to come from.
+     * travel speed: {before, meters, straight, stops, minutes} (`TravelNetwork.between`), or null without a speed or a place to come from.
      * The team comes from where it is by `at`: its last planned move before then (`before`), or else
      * where it is now.
      */
@@ -2779,8 +2810,8 @@ class GameLayer {
         if (from?.latitude == null) return null;
         this.travelNetwork ??= new TravelNetwork(
             [...this.map.routePoints.values()].map(({data}) => data), this.map.lines.map(({data}) => data));
-        const {meters, straight} = this.travelNetwork.between(from, spot);
-        return {before, meters, straight, minutes: meters / 1000 / this.travelSpeed * 60};
+        const way = this.travelNetwork.between(from, spot);
+        return {before, ...way, minutes: way.meters / 1000 / this.travelSpeed * 60};
     }
 
     /** When a team can be at `spot`, after all it has planned; without an estimate PLAN_AHEAD_MS from now. */
@@ -2791,6 +2822,18 @@ class GameLayer {
         // Whole minutes, as the input has them: rounded up, and still to come.
         const minute = 60 * 1000;
         return Math.max(Math.ceil((leaves + travel.minutes * minute) / minute) * minute, this.now() + minute);
+    }
+
+    /**
+     * When a team that arrives at `arrival` passes each stop on its way (`travel`, from `travelTo`):
+     * [{id, at}]. It leaves as late as it can at the travel speed; with too little time for that it leaves
+     * right away (or from its planned move before) and goes faster.
+     */
+    stopTimes(travel, arrival) {
+        // A little from now: the clock runs on while the page sends them.
+        const earliest = Math.max(this.now() + 5000, travel.before ? new Date(travel.before.at).getTime() : 0);
+        const leaves = Math.min(arrival, Math.max(earliest, arrival - travel.minutes * 60 * 1000));
+        return travel.stops.map(({id, meters}) => ({id, at: leaves + (arrival - leaves) * meters / travel.meters}));
     }
 
     /** `travelTo` in words, or "" without an estimate. */
