@@ -92,7 +92,11 @@ class EventLog {
 
     /** Whether the log leaves this event out (without "Show all"). */
     hides(event) {
-        if (this.showAll) return false;
+        return !this.showAll && this.isRoutine(event);
+    }
+
+    /** Events that are frequent, or that another event already tells. The timeline steps over them too. */
+    isRoutine(event) {
         if (POSITION_EVENTS.has(event.event_type)) return true;
         // Goal points following the map: the scores show the result, and the event
         // only tells open maps to reload the goals.

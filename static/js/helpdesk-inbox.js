@@ -5,6 +5,7 @@
  * game/claims.py). The team was warned and went ahead anyway; GPS is often
  * wrong, so it stands until the helpdesk looks into it. Per item the helpdesk can:
  *
+ * - Review: look back at the moment it happened, on the timeline (timeline.js);
  * - Locate: show the route point, and where the team is now, on the map;
  * - Unclaim (a claim) or Reclaim (an unclaim): reverse it, after checking with
  *   the team out of band;
@@ -85,6 +86,17 @@ class HelpdeskInbox {
         this.list.replaceChildren(...items.map((item) => item.render()));
     }
 
+    /**
+     * Look back at the moment of an inbox item (timeline.js): `kind` is the GameLayer map it is in,
+     * `place` ({kind, id}) where it was, if anywhere.
+     */
+    reviewButton(kind, item, place = null) {
+        const review = smallButton(`Review at ${new Date(item.at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}`,
+            () => document.dispatchEvent(new CustomEvent("game:review", {detail: {kind, item, place}})), "btn-primary");
+        review.title = "Look back at the map as it was just before";
+        return review;
+    }
+
     /** A button that acts on an inbox item. */
     actionButton(label, action, classes) {
         return smallButton(label, action, classes);
@@ -127,17 +139,26 @@ class HelpdeskInbox {
         detail.className = "opacity-70";
 
         const buttons = document.createElement("div");
-        buttons.className = "flex gap-1 mt-1";
+        buttons.className = "flex gap-1 mt-1 flex-wrap";
         buttons.append(
+            this.reviewButton("claimFlags", flag, {kind: "route_point", id: flag.route_point}),
             smallButton("Locate", () => {
                 this.layer.locateFlag(flag);
-            }, "btn-primary"),
+            }, "btn-outline"),
             unclaim
                 ? this.actionButton("Reclaim", () => this.reclaim(flag, team, point), "btn-error btn-outline")
                 : this.actionButton("Unclaim", () => this.unclaim(flag, team, point), "btn-error btn-outline"),
             this.actionButton("Fine", () => this.layer.approveFlag(flag), "btn-ghost"),
         );
-        item.append(title, detail, buttons);
+        item.append(title, detail);
+        const holder = this.layer.claimingTeams(flag.route_point)[0];
+        if (holder && holder.id !== flag.team) {
+            // It went on since: undoing it now is not the same as undoing it then.
+            const since = document.createElement("p");
+            since.append("Now: ", teamChip(holder), " holds it.");
+            item.append(since);
+        }
+        item.append(buttons);
         return item;
     }
 
@@ -189,10 +210,11 @@ class HelpdeskInbox {
 
         const buttons = document.createElement("div");
         buttons.className = "flex gap-1 mt-1 flex-wrap";
+        buttons.append(this.reviewButton("bountyClaims", claim, {kind: "bounty", id: claim.bounty}));
         if (this.layer.map.bounties.has(claim.bounty)) {
             buttons.append(smallButton("Locate", () => {
                 this.layer.locateBountyClaim(claim);
-            }, "btn-primary"));
+            }, "btn-outline"));
         }
         buttons.append(
             this.actionButton(claim.instant ? "Fine" : "Approve", () => this.layer.approveBountyClaim(claim), "btn-success"),
@@ -261,6 +283,7 @@ class HelpdeskInbox {
         page.href = `${this.layer.config.photoBookUrl}${encodeURIComponent(entry.task)}/?team=${encodeURIComponent(entry.team)}`;
         page.className = "btn btn-xs btn-ghost";
         buttons.append(
+            this.reviewButton("photoBookEntries", entry),
             this.actionButton(entry.instant ? "Fine" : "Approve", () => this.layer.approvePhotoBookEntry(entry), "btn-success"),
             this.actionButton(entry.instant ? "Undo" : "Reject", () => this.layer.rejectPhotoBookEntry(entry),
                 "btn-error btn-outline"),
@@ -308,11 +331,12 @@ class HelpdeskInbox {
 
         const buttons = document.createElement("div");
         buttons.className = "flex gap-1 mt-1 flex-wrap";
+        buttons.append(this.reviewButton("challengeReports", report, {kind: "challenge", id: report.challenge}));
         if (this.layer.map.challenges.has(report.challenge)) {
             buttons.append(smallButton("Locate", () => {
                 const position = this.layer.positions.get(report.team);
                 this.layer.map.showPlace("challenge", report.challenge, position ? [position] : []);
-            }, "btn-primary"));
+            }, "btn-outline"));
         }
         buttons.append(
             this.actionButton(report.instant ? "Fine" : "Approve…", () => this.layer.approveChallengeReport(report),

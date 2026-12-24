@@ -24,6 +24,7 @@ GAME_CALLS = "<int:game_id>/<role:role>/"
 game_calls = [
     path(f"{GAME_CALLS}state", views.game_state, name="game.state"),
     path(f"{GAME_CALLS}events", views.recent_events, name="game.events"),
+    path(f"{GAME_CALLS}timeline", views.game_timeline, name="game.timeline"),
     path(f"{GAME_CALLS}position", views.set_team_position, name="game.position"),
     path(f"{GAME_CALLS}override", views.set_override, name="game.override"),
     path(f"{GAME_CALLS}coins", views.adjust_coins, name="game.coins"),

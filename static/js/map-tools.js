@@ -26,6 +26,10 @@ const TARGET_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
 class MapTools {
     constructor(layer) {
         this.layer = layer;
+        // The layer the scores come from: the game as it is now, or as it was at the moment the
+        // helpdesk looks back at (showScoresOf).
+        this.shown = layer;
+        this.scoresNote = "";
         this.map = layer.map;
         // The standings live in the Scores view of the page (game_view.html, views.js).
         this.teamsPanel = document.getElementById("view-scores");
@@ -71,40 +75,52 @@ class MapTools {
         this.map.leaflet.setView([position.latitude, position.longitude], zoom);
     }
 
+    /** Show the scores of another layer (timeline.js), with a note that says so. */
+    showScoresOf(layer, note = "") {
+        this.shown = layer;
+        this.scoresNote = note;
+        this.queueRender();
+    }
+
     renderTeams() {
         if (!this.teamsPanel) return;
 
-        const teams = this.layer.standings();
+        const teams = this.shown.standings();
         // A single goal needs no list of its own: each team's row says where it stands.
-        const goals = this.layer.goalsEnabled ? this.layer.goals : [];
+        const goals = this.shown.goalsEnabled ? this.shown.goals : [];
         const onlyGoal = goals.length === 1 ? goals[0] : null;
         // At 1 point each, with no points from anywhere else, that would only repeat the points.
-        const goalColumn = onlyGoal && !(onlyGoal.multiplier === 1 && this.layer.onlyGoalPoints());
+        const goalColumn = onlyGoal && !(onlyGoal.multiplier === 1 && this.shown.onlyGoalPoints());
         const list = this.standingsTable(teams, goalColumn ? onlyGoal : null);
         const title = textElement("h2", "Teams");
         title.className = "font-semibold";
         const parts = [title];
-        if (this.layer.isHelpdesk) {
+        if (this.scoresNote) {
+            const when = textElement("p", this.scoresNote);
+            when.className = "text-sm font-semibold bg-warning text-warning-content rounded px-2 py-1 mt-1";
+            parts.push(when);
+        }
+        if (this.shown.isHelpdesk) {
             // Where the helpdesk gives or takes points and coins by hand: say so, it is easy to miss.
             const hint = textElement("p", `Tap a number with ± to give or take ${term("points")} or ${term("coins")}.`);
             hint.className = "text-sm opacity-70";
             parts.push(hint);
         }
         this.teamsPanel.replaceChildren(...parts, list);
-        if (this.layer.othersPointsUnknown() && !(this.layer.scoresHidden && !this.layer.seesAll)) {
+        if (this.shown.othersPointsUnknown() && !(this.shown.scoresHidden && !this.shown.seesAll)) {
             const note = textElement("p", `Other teams' ${term("points")} show once the helpdesk reveals them: `
                 + "quests they played in secret are not in them yet.");
             note.className = "mt-2 opacity-70";
             this.teamsPanel.append(note);
         }
-        if (this.layer.scoresHidden && !this.layer.seesAll) {
+        if (this.shown.scoresHidden && !this.shown.seesAll) {
             const note = textElement("p", `The helpdesk hid the other teams' ${term("points")} for now.`);
             note.className = "mt-2 opacity-70";
             this.teamsPanel.append(note);
         }
         // Points the helpdesk gave or took by hand show apart, so a team sees why its points
         // are not what it stands at on the goals.
-        if (teams.some((team) => this.layer.adjustmentOf(team.id) !== 0)) {
+        if (teams.some((team) => this.shown.adjustmentOf(team.id) !== 0)) {
             const note = textElement("p", `🛠 ${term("points", true)} the helpdesk gave or took by hand.`);
             note.className = "mt-2 opacity-70";
             this.teamsPanel.append(note);
@@ -114,13 +130,13 @@ class MapTools {
             caption.className = "mt-2 flex items-center gap-1";
             const text = textElement("span", `Goal: ${goalCaption(onlyGoal)}`);
             text.className = "opacity-70";
-            caption.append(text, showOnMapButton(this.layer, goalSpec(onlyGoal), this.layer.myTeam, goalCaption(onlyGoal)));
-            highlightOnHover(caption, this.layer, goalSpec(onlyGoal));
+            caption.append(text, showOnMapButton(this.shown, goalSpec(onlyGoal), this.shown.myTeam, goalCaption(onlyGoal)));
+            highlightOnHover(caption, this.shown, goalSpec(onlyGoal));
             this.teamsPanel.append(caption);
         } else if (goals.length > 1) {
             this.teamsPanel.append(this.goalsList(goals));
         }
-        dropStaleHighlight(this.layer);
+        dropStaleHighlight(this.shown);
     }
 
     /** Where every team stands on each goal: its measure, and the points it would score now. */
@@ -136,11 +152,11 @@ class MapTools {
             const text = textElement("span", goalCaption(goal));
             text.className = "font-semibold";
             if (goal.name) text.title = goalTitle(goal);
-            title.append(text, showOnMapButton(this.layer, goalSpec(goal), this.layer.myTeam, goalCaption(goal)));
-            highlightOnHover(title, this.layer, goalSpec(goal));
+            title.append(text, showOnMapButton(this.shown, goalSpec(goal), this.shown.myTeam, goalCaption(goal)));
+            highlightOnHover(title, this.shown, goalSpec(goal));
             block.append(title);
-            const hidden = (team) => this.layer.scoreHidden(team.id);
-            const rows = [...this.layer.teams.values()]
+            const hidden = (team) => this.shown.scoreHidden(team.id);
+            const rows = [...this.shown.teams.values()]
                 .map((team) => ({team, ...(goal.teams[team.id] ?? {value: 0, points: 0})}))
                 .sort((a, b) => (hidden(a.team) || hidden(b.team) ? 0 : b.points - a.points)
                     || a.team.name.localeCompare(b.team.name));
@@ -156,9 +172,9 @@ class MapTools {
                 amount.className = "tabular-nums shrink-0";
                 // A goal about what a team holds (a cluster) shows each team's own part.
                 row.append(swatch, name, amount,
-                    showOnMapButton(this.layer, goalSpec(goal), team.id, `${goalCaption(goal)}: ${team.name}`));
+                    showOnMapButton(this.shown, goalSpec(goal), team.id, `${goalCaption(goal)}: ${team.name}`));
                 // A team's row lights up its own part, for goals about what a team holds (a cluster).
-                highlightOnHover(row, this.layer, goalSpec(goal), team.id);
+                highlightOnHover(row, this.shown, goalSpec(goal), team.id);
                 block.append(row);
             }
             section.append(block);
@@ -173,7 +189,7 @@ class MapTools {
      * points and coins are buttons that give or take them by hand.
      */
     standingsTable(teams, goal = null) {
-        const layer = this.layer;
+        const layer = this.shown;
         const byHand = teams.some((team) => layer.adjustmentOf(team.id) !== 0);
         const columns = [
             {icon: "⭐", label: term("points", true), cell: (team) => `${layer.scoreOf(team.id) ?? "?"}`,
@@ -260,7 +276,7 @@ class MapTools {
 
     /** A button that shows a team on the map, or a disabled one when its position is not known. */
     locateButton(team) {
-        const position = this.layer.positions.get(team.id);
+        const position = this.shown.positions.get(team.id);
         const locate = document.createElement("button");
         locate.type = "button";
         locate.className = "btn btn-ghost btn-sm btn-square";

@@ -23,6 +23,7 @@ class SituationCard {
         this.layer = null;
         this.selected = null; // {kind, id} the card shows, or null for the default
         this.content = null;
+        this.hint = null; // shown in place of the default line, e.g. while the timeline looks back
         this.element = document.createElement("div");
         this.element.className = "card bg-base-100 shadow-lg p-3 text-sm w-[26rem] max-w-[calc(100vw-1.25rem)]"
             + " max-h-[45dvh] overflow-y-auto max-sm:ml-[max(0.625rem,calc((100vw-26rem)/2))]!";
@@ -91,6 +92,10 @@ class SituationCard {
     renderDefault() {
         if (!this.layer) {
             this.element.replaceChildren(note("Loading the game…"));
+            return;
+        }
+        if (this.hint) {
+            this.element.replaceChildren(note(this.hint));
             return;
         }
         if (this.layer.isHelpdesk) {

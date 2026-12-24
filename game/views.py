@@ -51,6 +51,7 @@ from game.models import (
 from game.roles import Role, role_for, roles_for
 from game.score import MAX_SCORE_CHANGE, change_score, hide_scores, reveal_scores, visible_entries
 from game.stream_token import make_stream_token
+from game.timeline import timeline_events
 from game.unclaims import remove_claim
 from maps.models import RoutePoint, theme_context
 
@@ -174,6 +175,8 @@ def view_game_map(request, game_id: str, role: str):
             "routePointBaseUrl": base + "route-point/",
             "eventsUrl": "/events",
             "recentEventsUrl": reverse("game.events", args=args),
+            # Looking back at the game (static/js/timeline.js).
+            "timelineUrl": reverse("game.timeline", args=args) if assumed.is_helpdesk else None,
             "positionUrl": reverse("game.position", args=args),
             "overrideUrl": reverse("game.override", args=args),
             "coinsUrl": reverse("game.coins", args=args),
@@ -229,6 +232,17 @@ def recent_events(request, game_id: str, role: str):
             event["event_content"] = visible_balances(event["event_content"], audience.team,
                                                       balances=balances_hidden, pending=pending_hidden)
     return JsonResponse({"events": events})
+
+
+@login_required
+def game_timeline(request, game_id: str, role: str):
+    """Everything that happened in the game so far, for the helpdesk to look back at
+    any moment of it (game/timeline.py). The page only asks for it once the helpdesk
+    opens the timeline."""
+    game, assumed = get_game_and_role(request, game_id, role)
+    if not assumed.is_helpdesk:
+        return error_response("Only the helpdesk can look back.", 403)
+    return JsonResponse({"events": timeline_events(game)})
 
 
 # The page's state lists the ids of the events created this long before the
