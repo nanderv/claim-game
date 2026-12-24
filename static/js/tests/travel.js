@@ -112,8 +112,19 @@ assert.strictEqual(layer.suggestedArrival(7, at(0, 0)), noon + 90 * minute, "aft
 layer.plannedMoves.set(1, {id: 1, team: 7, at: new Date(noon - 60000).toISOString(), name: "Corner", ...at(3, 4)});
 assert.match(layer.travelEstimate(7, at(3, 5), noon), /^From Corner, planned for .*, that's 1\.0 km, which would take 4 minutes\.$/);
 assert.match(layer.travelEstimate(7, at(3, 4), noon - 120000), /^That's 7\.0 km away/, "planned for after the time picked");
+assert.match(layer.travelEstimate(7, at(3, 4), noon - 60000), /^That's 7\.0 km away/, "and for that same moment");
+
+// Without a speed there is no estimate, but the stops are known: they are spread evenly.
 layer.travelSpeed = null;
+layer.now = () => noon;
 assert.strictEqual(layer.travelEstimate(7, at(3, 4), noon), "");
+assert.strictEqual(layer.suggestedArrival(7, at(0, 0)), noon + 15 * minute);
+layer.plannedMoves.set(1, {id: 1, team: 7, at: new Date(noon + 60 * minute).toISOString(), name: "Corner", ...at(3, 4)});
+assert.strictEqual(layer.suggestedArrival(7, at(0, 0)), noon + 75 * minute, "after the planned move");
+const even = {before: undefined, meters: 7000, minutes: null, stops: [{id: 2, meters: 100}, {id: 3, meters: 200}]};
+assert.deepStrictEqual(minutesOf(layer.stopTimes(even, noon + 30 * minute)), [[2, 10], [3, 20]]);
+assert.deepStrictEqual(minutesOf(layer.stopTimes({...even, before: layer.plannedMoves.get(1)}, noon + 90 * minute)),
+    [[2, 70], [3, 80]], "from the planned move before");
 assert.deepStrictEqual([1, 59, 60, 65].map(durationText), ["1 minute", "59 minutes", "1 h", "1 h 5 min"]);
 
 // A city's worth of lines stays quick enough for a dialog.
