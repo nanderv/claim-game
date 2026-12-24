@@ -26,6 +26,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 
 from game import places
+from game.clock import GameTimeField
 from game.features import FeatureSettings
 from game.models import Game, Team
 from game.specs import choices
@@ -178,7 +179,7 @@ class TeamQuest(models.Model):
     quest = models.ForeignKey(Quest, on_delete=models.CASCADE, related_name="held_by")
     state = models.TextField(choices=State.choices, default=State.HELD)
     source = models.TextField(choices=Source.choices)
-    got_at = models.DateTimeField(auto_now_add=True)
+    got_at = GameTimeField()
     played_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -203,7 +204,7 @@ class QuestOffer(models.Model):
     quests = models.ManyToManyField(Quest, related_name="offers")
     pick = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     bought = models.BooleanField(default=False)
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = GameTimeField()
     picked_at = models.DateTimeField(null=True, blank=True)
     # Waiting behind the team's open draw: it holds no quests yet, only how many it will show
     # (`shows`) and the team keeps (`pick`). quests/play.py `draw`, `_open_next`.

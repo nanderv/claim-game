@@ -125,7 +125,7 @@ def _lock_reward(game: Game, bounty_id) -> None:
 def _resolve(claim: BountyClaim, status: str, user, reason: str = "", automatic: bool = False) -> GameAction:
     claim.status = status
     claim.reason = reason
-    claim.resolved_at = now()
+    claim.resolved_at = claim.game.now()
     claim.resolved_by = user
     claim.save(update_fields=["status", "reason", "resolved_at", "resolved_by"])
     return GameAction.objects.create(
@@ -142,7 +142,7 @@ def _award(game: Game, bounty: Bounty, team: Team, user, paid: int, claim: Bount
     """Give the locked, open `bounty` to `team` with `paid` coins, `pending` until
     the helpdesk checks the claim. Photos other teams sent for it are rejected: it is gone."""
     bounty.completed_by = team
-    bounty.completed_at = now()
+    bounty.completed_at = game.now()
     bounty.save(update_fields=["completed_by", "completed_at"])
     content = {"bounty": bounty.id, "name": bounty.name, "team": team.id, "coins": paid, "doubled": bounty.doubled}
     asked = _asked(game, bounty)
@@ -176,7 +176,7 @@ def award(game: Game, bounty_id, team: Team, user) -> GameAction:
 def trail_distance_m(game: Game, team: Team, bounty: Bounty) -> float | None:
     """How close the team's trail came to the bounty within the game's claim
     window (game/claims.py); None without a position."""
-    trail = trail_since(team, now() - ClaimRules.of(game).with_server_slack().grace)
+    trail = trail_since(team, game.now() - ClaimRules.of(game).with_server_slack().grace)
     return closest_approach_m(trail, bounty.latitude, bounty.longitude) if trail else None
 
 

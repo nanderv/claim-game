@@ -186,7 +186,14 @@ class EventLog {
                     return content.route_point == null && content.bounty == null
                         ? [`${team} is between stops`] : [`${team} is near `, place];
                 }
-                return [`${team} moved to `, place, byHelpdesk];
+                return [`${team} moved to `, place, content.planned ? " as planned" : "", byHelpdesk];
+            case "move.plan":
+                return [`${team} planned to move to ${content.name || "a place"} at ${dateTimeText(new Date(content.at))}`];
+            case "move.cancel":
+                return [`${team}'s move to ${content.name || "a place"} was called off`];
+            case "game.clock":
+                return [content.from ? `The clock jumped from ${dateTimeText(new Date(content.from))} to ${dateTimeText(new Date(content.at))}`
+                    : content.since ? "The clock runs" : "The clock was paused"];
             case "member.position":
                 return [`${content.name ?? "A player"} (${team}) shared their location`];
             case "game.reset":

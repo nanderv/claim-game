@@ -104,14 +104,16 @@ def game_edit(request, game_id):
     forms = feature_forms(game, posted(request))
     if request.method == "POST" and all_valid(form, forms):
         with transaction.atomic():
-            before = Game.objects.select_for_update().get(id=game.id).override
+            current = Game.objects.select_for_update().get(id=game.id)
+            before = current.override
+            game.keep_clock_of(current)
             if "override" not in form.changed_data:
                 # The page may have been open for a while: keep what the helpdesk
                 # switched the game to since, instead of what the page showed.
                 game.override = before
             form.save()
             save_feature_forms(game, forms)
-            if game.override != before and not game.simulated:
+            if game.override != before and not game.always_open:
                 # Open maps follow it, as when the helpdesk switches (views.set_override).
                 GameAction.objects.create(
                     game=game, user=request.user, created_at=now(), event_type="game.override",

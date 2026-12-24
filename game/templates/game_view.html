@@ -21,6 +21,8 @@
 {% endblock %}
 
 {% block navbar_event_log %}
+    {# The time in a simulated game with a clock of its own (static/js/game.js renderClock). #}
+    {% if game.has_clock %}<button id="game-clock" type="button" class="btn btn-sm btn-ghost px-1 mr-1 font-mono tabular-nums hidden"></button>{% endif %}
     {# Wide screens: show or hide the panels beside the map (static/js/views.js). Phones switch with the dock instead. #}
     {% if role.is_helpdesk %}
         <button id="toggle-inbox" type="button" class="btn btn-sm btn-ghost hidden lg:inline-flex mr-1" aria-pressed="true">Inbox</button>

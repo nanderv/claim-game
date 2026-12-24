@@ -36,7 +36,6 @@ Events:
   count>}, and with "which" also "task" and "name").
 """
 from django.db import IntegrityError, models, transaction
-from django.utils.timezone import now
 
 from game import rewards, shortfalls
 from game.coins import bank_change, capped_gain, reverse_pending, settle
@@ -170,7 +169,7 @@ def _entry(game: Game, entry_id) -> PhotoEntry:
 def _resolve(entry: PhotoEntry, status: str, user, reason: str = "", award: dict | None = None) -> GameAction:
     entry.status = status
     entry.reason = reason
-    entry.resolved_at = now()
+    entry.resolved_at = entry.game.now()
     entry.resolved_by = user
     entry.save(update_fields=["status", "reason", "coins", "resolved_at", "resolved_by"])
     return GameAction.objects.create(

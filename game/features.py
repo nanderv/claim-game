@@ -20,6 +20,8 @@ is on or not, so switching it off keeps its setup and what happened with it.
 The game's settings page edits each feature's settings in a form of its own
 (`GameFeature.settings_form`).
 """
+from datetime import datetime
+
 from django import forms
 from django.db import IntegrityError, models, transaction
 from django.db.models.signals import post_save
@@ -168,7 +170,16 @@ class GameFeature:
 
     def run_due(self) -> None:
         """Do what is due by now in every game, e.g. drops whose time has come. The scheduler
-        (the `run_due_work` command) calls it every few seconds."""
+        (the `run_due_work` command) calls it every few seconds. Without the games that have a
+        clock of their own: for those there are `next_due` and `run_due_in`."""
+
+    def next_due(self, game, after) -> datetime | None:
+        """The first moment after `after` at which `game`, which has a clock of its own, has work to
+        do. A jump of the clock stops there to do it (game/clock.py)."""
+        return None
+
+    def run_due_in(self, game) -> None:
+        """Do what is due by now (`game.now()`) in a game with a clock of its own."""
 
     def claims_checked(self, game) -> None:
         """The helpdesk checked claims in `game` (game/holdings.py `unchecked`): it marked

@@ -34,6 +34,7 @@ from game.models import (
     GameAction,
     LocationFix,
     MemberLocation,
+    PlannedMove,
     RewardChoice,
     Team,
     TeamPosition,
@@ -84,6 +85,7 @@ def reset_game(game: Game, user=None, *, force: bool = False) -> None:
         Claim.objects.filter(game=game).delete()
         ClaimFlag.objects.filter(game=game).delete()
         TeamPosition.objects.filter(game=game).delete()
+        PlannedMove.objects.filter(game=game).delete()
         MemberLocation.objects.filter(game=game).delete()
         LocationFix.objects.filter(game=game).delete()
         for feature in features():
@@ -92,7 +94,9 @@ def reset_game(game: Game, user=None, *, force: bool = False) -> None:
         RewardChoice.objects.filter(game=game).delete()
         GameAction.objects.filter(game=game).delete()  # and with them the coin and score ledgers
         Team.objects.filter(game=game).update(coins=0)
-        Game.objects.filter(id=game.id).update(scores_revealed=False, scores_hidden=False)
+        Game.objects.filter(id=game.id).update(scores_revealed=False, scores_hidden=False,
+                                                 clock_at=None, clock_since=None)
+        game.refresh_from_db()  # its clock starts over
         reset = GameAction.objects.create(game=game, user=user, event_type=RESET_EVENT, event_content={})
         for team in Team.objects.filter(game=game).order_by("id"):
             bank_change(reset, team, game.starting_balance, "start", allow_negative=True, limited=False)

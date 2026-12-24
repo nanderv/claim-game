@@ -99,7 +99,6 @@ from collections.abc import Sequence
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F
-from django.utils import timezone
 
 from challenges import attempts
 from challenges.models import (
@@ -156,7 +155,7 @@ def drop_events(game: Game, count: int, user=None, rng: random.Random | None = N
         # One drop per game at a time, so two drops cannot pick the same challenge.
         Game.objects.select_for_update().filter(id=game.id).first()
         settings = ChallengeSettings.objects.filter(game=game).first() or ChallengeSettings.of(game)
-        now = timezone.now()
+        now = game.now()
         running = settings.enabled and game.is_open(now)
         percent, dealt = settings.reshuffle_percent, settings.dealt
         chosen, events = [], []
@@ -395,7 +394,7 @@ def resolve_report(report: ChallengeReport, status: str, user, reason: str = "",
     Returns the `challenge.report_resolved` event."""
     report.status = status
     report.reason = reason
-    report.resolved_at = timezone.now()
+    report.resolved_at = report.game.now()
     report.resolved_by = user
     report.save(update_fields=["status", "reason", "resolved_at", "resolved_by"])
     return GameAction.objects.create(
@@ -495,7 +494,7 @@ def close_challenge(challenge_id: int, game: Game, user=None) -> GameAction:
             .filter(game=game, id=challenge_id).first()
         if challenge is None or not challenge.is_open:
             raise ChallengeError("That challenge is not open in this game.")
-        challenge.closed_at = timezone.now()
+        challenge.closed_at = game.now()
         challenge.expires_at = challenge.time_left_seconds = None
         challenge.save(update_fields=["closed_at", "expires_at", "time_left_seconds"])
         action = GameAction.objects.create(
@@ -517,7 +516,7 @@ def reopen_challenge(challenge_id: int, game: Game, user=None) -> GameAction:
             .filter(game=game, id=challenge_id).first()
         if challenge is None or challenge.closed_at is None:
             raise ChallengeError("That challenge is not closed in this game.")
-        now = timezone.now()
+        now = challenge.game.now()
         challenge.closed_at = None
         challenge.timed_out = False
         challenge.start_clock(ChallengeSettings.of(challenge.game).enabled and challenge.game.is_open(now), now)

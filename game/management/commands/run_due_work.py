@@ -6,6 +6,7 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
+from game import clock
 from game.features import features
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,10 @@ def run_due_work() -> None:
             feature.run_due()
         except Exception:
             logger.exception("The due work of %s failed", feature.title or type(feature).__name__)
+    try:
+        clock.run_due()
+    except Exception:
+        logger.exception("The due work of games with a clock of their own failed")
 
 
 class Command(BaseCommand):

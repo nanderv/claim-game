@@ -44,7 +44,7 @@ class GameAdmin(admin.ModelAdmin):
     # chosen mode's (claim_mode_form.js).
     fieldsets = (
         (None, {"fields": ("name", "short_name", "description", "map", "simulated")}),
-        ("Schedule", {"fields": ("starts_at", "ends_at", "override")}),
+        ("Schedule", {"fields": ("own_clock", "starts_at", "ends_at", "override")}),
         ("People", {"fields": ("helpdesk", "reward_approval", "position_visibility")}),
         ("Coins", {"fields": ("coins_enabled", "starting_coins", "coin_limit", "coin_limit_mode")}),
         ("Claims", {"fields": ("claim_mode", "claim_costs", "claim_capacity", "claim_raise_max",
@@ -71,11 +71,13 @@ class GameAdmin(admin.ModelAdmin):
         if not change:
             return super().save_model(request, obj, form, change)
         with transaction.atomic():
-            before = Game.objects.select_for_update().get(id=obj.id).override
+            current = Game.objects.select_for_update().get(id=obj.id)
+            before = current.override
+            obj.keep_clock_of(current)
             if "override" not in form.changed_data:
                 obj.override = before
             super().save_model(request, obj, form, change)
-            if obj.override != before and not obj.simulated:
+            if obj.override != before and not obj.always_open:
                 GameAction.objects.create(
                     game=obj, user=request.user, created_at=timezone.now(), event_type="game.override",
                     event_content={"override": obj.override},

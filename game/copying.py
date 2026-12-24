@@ -17,7 +17,8 @@ from game.models import Game, Team
 from game.rewards import copy as copy_formula
 
 # Game fields that describe the state of a running game rather than its setup.
-NOT_COPIED_FIELDS = {"id", "name", "override", "starts_at", "ends_at", "scores_revealed", "scores_hidden"}
+NOT_COPIED_FIELDS = {"id", "name", "override", "starts_at", "ends_at", "scores_revealed", "scores_hidden",
+                     "clock_at", "clock_since"}
 
 
 def copy_game(

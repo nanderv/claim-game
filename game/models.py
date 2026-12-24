@@ -8,6 +8,7 @@ from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
 
+from game.clock import GameTimeField
 from game.map_settings import resolve_map_settings
 from game.vocabulary import resolve_terms
 from maps.models import Map, MapVersion, RoutePoint
@@ -34,6 +35,11 @@ def tracking_q(now: datetime, prefix: str = "") -> models.Q:
             f"{prefix}ends_at__gt": now - TRACKING_MARGIN,
         })
     )
+
+
+def own_clock_q(prefix: str = "") -> models.Q:
+    """`Game.has_clock` as a filter; `prefix` is the path to the game, e.g. "game__"."""
+    return models.Q(**{f"{prefix}simulated": True, f"{prefix}own_clock": True, f"{prefix}starts_at__isnull": False})
 
 
 SPECTATE_PERMISSION = "game.spectate_game"
@@ -70,8 +76,17 @@ class GameQuerySet(models.QuerySet):
     def ended_before(self, cutoff: datetime):
         """Games that ended before `cutoff`: what happened in them is settled, so
         personal data they kept (players' locations, photos) may go. A game the
-        helpdesk forced active still runs, whatever its end time."""
-        return self.filter(ends_at__lt=cutoff).exclude(override=Game.Override.ACTIVE)
+        helpdesk forced active still runs, whatever its end time. A game with a clock of
+        its own may be played long after the end time it rehearses: it has ended once nothing
+        happened in it since `cutoff`."""
+        busy = models.Exists(GameAction.objects.filter(game=models.OuterRef("pk"), created_at__gte=cutoff))
+        return self.filter(
+            (models.Q(ends_at__lt=cutoff) & ~models.Q(override=Game.Override.ACTIVE) & ~own_clock_q())
+            | (own_clock_q() & ~busy))
+
+    def with_clock(self):
+        """Games with a clock of their own (game/clock.py)."""
+        return self.filter(own_clock_q())
 
     def started_live(self, now: datetime | None = None):
         """Live (not simulated) games that have started: forced active, past
@@ -157,18 +172,30 @@ class Game(models.Model):
     # to another. Saving a game without one (or on another map) takes the map's latest.
     map_version = models.ForeignKey(MapVersion, on_delete=models.PROTECT, related_name="+")
     simulated = models.BooleanField(default=False)
+    # A simulated game can follow its schedule on a clock of its own (game/clock.py), which
+    # stood at `clock_at` at the real moment `clock_since`, or stands still there without one.
+    # Empty `clock_at`: at `starts_at`, not started yet.
+    own_clock = models.BooleanField(
+        default=False, verbose_name="own clock",
+        help_text="Only for simulated games: rehearse the day. The game follows its start and end time, planned "
+                  "drops and the switch below, on a clock that starts at the start time. The helpdesk lets it "
+                  "run, pauses it and jumps ahead, for everyone at once. Teams can plan their moves.",
+    )
+    clock_at = models.DateTimeField(null=True, blank=True, editable=False)
+    clock_since = models.DateTimeField(null=True, blank=True, editable=False)
     # Players can only play a live game between these times; without both it
     # is not open to them at all. The helpdesk can always act. Simulated games
-    # ignore them, and `override` can set them aside. See `is_open`.
+    # ignore them (unless they have a clock of their own), and `override` can set them
+    # aside. See `is_open`.
     starts_at = models.DateTimeField(
         null=True, blank=True,
         help_text="When players can start playing. Live tracking starts 10 minutes earlier. "
-                  "Empty: players cannot play (ignored in simulated games).",
+                  "Empty: players cannot play (ignored in simulated games without a clock of their own).",
     )
     ends_at = models.DateTimeField(
         null=True, blank=True,
         help_text="When the game ends for players. Live tracking stops 10 minutes later. "
-                  "Empty: players cannot play (ignored in simulated games).",
+                  "Empty: players cannot play (ignored in simulated games without a clock of their own).",
     )
 
     class PositionVisibility(models.TextChoices):
@@ -203,7 +230,7 @@ class Game(models.Model):
     # The helpdesk switches it on the game page.
     override = models.TextField(
         choices=Override.choices, default=Override.SCHEDULE,
-        help_text="Whether the game is on. Simulated games ignore this: they are always open and never track.",
+        help_text="Whether the game is on. Simulated games without a clock of their own ignore this: they are always open.",
     )
     # Users who run the helpdesk for this game. They can claim and unclaim
     # route points on behalf of any team.
@@ -486,6 +513,8 @@ class Game(models.Model):
         super().clean()
         if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
             raise ValidationError({"ends_at": "The game must end after it starts."})
+        if self.simulated and self.own_clock and not self.starts_at:
+            raise ValidationError({"starts_at": "The game's own clock starts at the start time: give one."})
         if self.claim_mode == self.ClaimMode.FIRST_COME and isinstance(self.claim_costs, list) \
                 and len(self.claim_costs) != 1:
             raise ValidationError({"claim_costs": "First come, first served has one cost: give a single number."})
@@ -493,27 +522,53 @@ class Game(models.Model):
             raise ValidationError({"claim_mode": "Winner takes all is played with coins: switch coins on, "
                                                  "or pick another claim mode."})
 
+    @property
+    def has_clock(self) -> bool:
+        """Whether the game goes by a clock of its own instead of the real time (game/clock.py)."""
+        return self.simulated and self.own_clock and self.starts_at is not None
+
+    def now(self) -> datetime:
+        """The time in the game. Everything that happens in a game goes by it, not by `timezone.now`."""
+        if not self.has_clock:
+            return timezone.now()
+        at = self.clock_at or self.starts_at
+        return at if self.clock_since is None else at + max(timezone.now() - self.clock_since, timedelta(0))
+
+    def keep_clock_of(self, current: "Game") -> None:
+        """Before saving a form that was open for a while: keep the clock as it is by now in `current`,
+        the locked row. With another start time it starts there again, but not once the game was
+        played: what happened has its times on the clock as it was."""
+        if not current.has_clock or (self.starts_at != current.starts_at and not current.has_been_played()):
+            self.clock_at = self.clock_since = None
+        else:
+            self.clock_at, self.clock_since = current.clock_at or current.starts_at, current.clock_since
+
+    @property
+    def always_open(self) -> bool:
+        """Whether the game ignores its times and the override: a simulated game without a clock."""
+        return self.simulated and not self.has_clock
+
     def is_open(self, now: datetime | None = None) -> bool:
         """Whether players may play.
 
-        Simulated games always are, whatever the override and times. In live
-        games a forced override decides; on schedule they are open between
+        Simulated games without a clock of their own always are, whatever the override and
+        times. In other games a forced override decides; on schedule they are open between
         `starts_at` and `ends_at` (never when one of them is empty).
         """
-        if self.simulated:
+        if self.always_open:
             return True
         if self.override != self.Override.SCHEDULE:
             return self.override == self.Override.ACTIVE
         if self.starts_at is None or self.ends_at is None:
             return False
-        now = now or timezone.now()
+        now = now or self.now()
         return self.starts_at <= now < self.ends_at
 
     def closed_reason(self, now: datetime | None = None) -> str:
         """Why players cannot play right now, for error messages; "" when they can."""
         if self.is_open(now):
             return ""
-        now = now or timezone.now()
+        now = now or self.now()
         if self.override == self.Override.INACTIVE:
             return "The helpdesk has paused this game."
         if self.starts_at is None or self.ends_at is None:
@@ -546,8 +601,8 @@ class Game(models.Model):
 
     def drops_paused(self) -> bool:
         """Whether scheduled bounty drops wait: the helpdesk forced the game
-        inactive. Simulated games ignore the override, so never."""
-        return not self.simulated and self.override == self.Override.INACTIVE
+        inactive. Never in a game that ignores the override (`always_open`)."""
+        return not self.always_open and self.override == self.Override.INACTIVE
 
     @property
     def phase_label(self) -> str:
@@ -703,6 +758,10 @@ class GameAction(models.Model):
     event_type = models.TextField()
 
     event_content = models.JSONField(default=dict)
+    # When it happened in the time of a game with a clock of its own (game/clock.py). Empty in
+    # other games: then that is `created_at`, which is always the real time.
+    happened_at = models.DateTimeField(null=True, blank=True, editable=False)
+
     # Only members of this team (and viewers who see every team, like the
     # helpdesk) receive the event. NULL means everyone in the game does.
     visible_to_team = models.ForeignKey(
@@ -713,6 +772,16 @@ class GameAction(models.Model):
         # The eventer's catch-up and the event log read one game's events by
         # id; a busy game has tens of thousands, mostly positions.
         indexes = [models.Index(fields=["game", "id"], name="game_action_game_id")]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.happened_at is None and self.game.has_clock:
+            self.happened_at = self.game.now()
+        super().save(*args, **kwargs)
+
+    @property
+    def time(self) -> datetime:
+        """When it happened, in the time of the game."""
+        return self.happened_at or self.created_at
 
 
 class CoinTransfer(models.Model):
@@ -814,7 +883,7 @@ class PendingReview(models.Model):
     # How far below 0 the reversal left the team.
     deficit = models.PositiveIntegerField()
     status = models.TextField(choices=Status.choices, default=Status.OPEN, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = GameTimeField()
     closed_at = models.DateTimeField(null=True, blank=True)
     closed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
@@ -888,7 +957,7 @@ class Claim(models.Model):
             models.UniqueConstraint(fields=["route_point", "game", "team"], name="claim_once_per_team"),
         ]
 
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = GameTimeField()
 
 
 class RewardChoice(models.Model):
@@ -900,7 +969,7 @@ class RewardChoice(models.Model):
     # What it was for, in words: "Challenge “Bridge”".
     title = models.CharField(max_length=300)
     formula = models.JSONField(default=list)
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = GameTimeField()
     # The option the team picked, and the coins that paid (after the coin limit).
     picked = models.PositiveIntegerField(null=True, blank=True)
     picked_at = models.DateTimeField(null=True, blank=True)
@@ -963,7 +1032,7 @@ class ClaimFlag(models.Model):
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     # The closest the team's trail came to the route point; empty without a position.
     distance_m = models.FloatField(null=True, blank=True)
-    created_at = models.DateTimeField(default=timezone.now)
+    created_at = GameTimeField()
     resolution = models.TextField(choices=Resolution.choices, default=Resolution.OPEN, blank=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
     resolved_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
@@ -1006,7 +1075,7 @@ class TeamPosition(models.Model):
     accuracy_m = models.FloatField(null=True, blank=True)
     # Live positions: until when at least one member shares their live location.
     live_until = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(default=timezone.now)
+    created_at = GameTimeField()
 
     class Meta:
         indexes = [models.Index(fields=["team", "-created_at"], name="team_position_latest")]
@@ -1117,3 +1186,25 @@ class LocationFix(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["game", "user", "at"], name="location_fix_member_time")]
+
+
+class PlannedMove(models.Model):
+    """A move of a team that waits for its moment, in a game with a clock of its own (game/moves.py).
+    Carried out or called off, it goes."""
+    game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name="planned_moves")
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="planned_moves")
+    # Who planned it; empty once the user is deleted.
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    by_helpdesk = models.BooleanField(default=False)
+    at = models.DateTimeField()
+    # The place as it was then: a bounty there may be gone by the time the team arrives.
+    name = models.CharField(max_length=200, blank=True)
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+
+    class Meta:
+        indexes = [models.Index(fields=["game", "at"], name="planned_move_due")]
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "team": self.team_id, "at": self.at.isoformat(), "name": self.name,
+                "latitude": self.latitude, "longitude": self.longitude}

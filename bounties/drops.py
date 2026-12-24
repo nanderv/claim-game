@@ -47,6 +47,7 @@ helpdesk's or the setup pages' "Drop now") runs anyway.
 import logging
 import random
 from collections import defaultdict
+from datetime import datetime
 
 from django.db import transaction
 from django.utils import timezone
@@ -108,7 +109,7 @@ def execute_drop(drop_id: int, rng: random.Random | None = None, *, by_hand: boo
         drop = BountyDrop.objects.select_for_update().filter(id=drop_id).first()
         if drop is None or drop.executed_at is not None:
             return []
-        if not by_hand and (game.simulated or game.drops_paused()):
+        if not by_hand and (game.always_open or game.drops_paused()):
             return []
         notes = []
         source = drop.source_drop()
@@ -118,7 +119,7 @@ def execute_drop(drop_id: int, rng: random.Random | None = None, *, by_hand: boo
             for field, value in source.rules().items():
                 setattr(drop, field, value)
             drop.save(update_fields=list(BountyDrop.RULE_FIELDS))
-        drop.executed_at = timezone.now()
+        drop.executed_at = game.now()
         settings = BountySettings.of(game)
         if not settings.enabled:
             drop.note = " ".join(notes + ["Bounties are off in this game; nothing spawned."])
@@ -193,13 +194,42 @@ def run_due_drops(rng: random.Random | None = None) -> int:
 
     A game is over once its end time has passed, unless the helpdesk forced it
     on. Its drops still pending then stay so: when the end moves later, they
-    run after all.
+    run after all. A simulated game with a clock of its own has its turn with that
+    clock (`run_due_in`).
     """
     now = timezone.now()
     due = BountyDrop.objects.filter(executed_at__isnull=True, scheduled_at__lte=now) \
         .exclude(Game.drops_paused_q("game__")).exclude(game__simulated=True) \
         .exclude(game__override=Game.Override.SCHEDULE, game__ends_at__lte=now) \
         .order_by("scheduled_at", "id").values_list("id", flat=True)
+    return _run(due, rng)
+
+
+def _pending_in(game: Game):
+    """The drops still to come by themselves in a game with a clock of its own: as in `run_due_drops`,
+    none while it is paused and none from its end on."""
+    drops = BountyDrop.objects.filter(game=game, executed_at__isnull=True, scheduled_at__isnull=False)
+    if game.drops_paused():
+        return drops.none()
+    if game.override == Game.Override.SCHEDULE and game.ends_at is not None:
+        # A drop at the very end does not run, but one that was due just before it still does.
+        return drops.none() if game.now() >= game.ends_at else drops.filter(scheduled_at__lt=game.ends_at)
+    return drops
+
+
+def next_due(game: Game, after: datetime) -> datetime | None:
+    """When the next drop of a game with a clock of its own runs, after `after`."""
+    return _pending_in(game).filter(scheduled_at__gt=after).order_by("scheduled_at") \
+        .values_list("scheduled_at", flat=True).first()
+
+
+def run_due_in(game: Game, rng: random.Random | None = None) -> int:
+    """`run_due_drops` for one game with a clock of its own (game/clock.py)."""
+    return _run(_pending_in(game).filter(scheduled_at__lte=game.now()).order_by("scheduled_at", "id")
+                .values_list("id", flat=True), rng)
+
+
+def _run(due, rng: random.Random | None) -> int:
     ran = 0
     for drop_id in due:
         try:
