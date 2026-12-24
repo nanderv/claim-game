@@ -1001,6 +1001,8 @@ class GameLayer {
             team.pending = pending;
         }
         this.renderCoins();
+        // The helpdesk sees every team's next to its claim buttons.
+        if (this.isHelpdesk) this.renderRoutePoints();
         this.onChange?.();
     }
 
@@ -3311,7 +3313,7 @@ class GameLayer {
 
     /**
      * Helpdesk members can claim for any team and remove any claim: a line
-     * per team with Claim or Unclaim. A full route point offers no Claim.
+     * per team with its coins and Claim or Unclaim. A full route point offers no Claim.
      */
     helpdeskActionsFor(routePointId) {
         const list = document.createElement("div");
@@ -3333,7 +3335,13 @@ class GameLayer {
                 name.append(warning);
             }
             const buttons = document.createElement("span");
-            buttons.className = "flex gap-1 shrink-0";
+            buttons.className = "flex items-center gap-1 shrink-0";
+            if (this.coinsEnabled) {
+                const coins = textElement("span", `${coinsWithPending(team)} 🪙`);
+                coins.className = "text-sm tabular-nums whitespace-nowrap";
+                coins.title = `${term("coins", true)} of ${team.name}${team.pending ? ", + pending" : ""}`;
+                buttons.append(coins);
+            }
             if (flag) {
                 buttons.append(smallButton("Fine", () => this.approveFlag(flag), "btn-ghost"));
             }
