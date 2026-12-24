@@ -145,3 +145,9 @@ class ChallengesFeature(GameFeature):
 
     def run_due(self):
         time_limits.run_due()
+
+    def next_due(self, game, after):
+        return time_limits.next_due(game, after)
+
+    def run_due_in(self, game):
+        time_limits.run_game(game, game.now())

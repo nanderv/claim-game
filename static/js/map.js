@@ -48,6 +48,12 @@ const SELECTED_PIN_RADIUS_PX = 25; // around a bounty's or challenge's pin ...
 const SELECTED_PIN_OFFSET_PX = 18; // ... whose middle is this far above its spot
 const CLAIM_NUMBER_DISTANCE = 0.55; // how far out from the centre a slice's number sits, as a share of the radius
 
+/**
+ * The time in the game, in ms. Game pages replace it (GameLayer.start): a simulated game may have a
+ * clock of its own. Whatever compares with a time of the game asks this, not Date.now().
+ */
+let gameNow = () => Date.now();
+
 class MapView {
     constructor(elementId, {showLandmarks = true, settings = null} = {}) {
         this.showLandmarks = showLandmarks;
@@ -1050,7 +1056,7 @@ function countdownText(seconds) {
 
 /** Whether a challenge's deadline passed; the server closes it within seconds (challenges/time_limits.py). */
 function challengeTimeIsUp({expires_at: expiresAt}) {
-    return expiresAt != null && new Date(expiresAt).getTime() <= Date.now();
+    return expiresAt != null && new Date(expiresAt).getTime() <= gameNow();
 }
 
 /** What is left of a challenge's time limit, as a line `tickChallengeClocks` keeps up to date; null without one. */
@@ -1071,7 +1077,7 @@ function challengeClock({time_limit: limit, expires_at: expiresAt, time_left_sec
 }
 
 function tickChallengeClock(line) {
-    const seconds = Math.ceil((new Date(line.dataset.expiresAt).getTime() - Date.now()) / 1000);
+    const seconds = Math.ceil((new Date(line.dataset.expiresAt).getTime() - gameNow()) / 1000);
     line.textContent = seconds > 0 ? `⏱ ${countdownText(seconds)} left` : "⏱ Time is up";
     line.classList.toggle("text-error", seconds <= CLOCK_WARNING_SECONDS);
 }

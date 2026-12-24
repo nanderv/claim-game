@@ -81,7 +81,7 @@ def unchecked(game, team_ids=None) -> dict[int, dict[int, str]]:
     A claim made again after an unclaim is a new claim: what was said about the
     old one does not count for it.
     """
-    from game.models import Claim, ClaimFlag, PendingEffect, PendingReview
+    from game.models import Claim, ClaimFlag, GameAction, PendingEffect, PendingReview
 
     claims = Claim.objects.filter(game=game)
     flags = ClaimFlag.objects.filter(game=game, action=ClaimFlag.Action.CLAIM, resolution=ClaimFlag.Resolution.OPEN)
@@ -104,13 +104,21 @@ def unchecked(game, team_ids=None) -> dict[int, dict[int, str]]:
     if effects:
         reviewed = set(PendingReview.objects.filter(game=game, status=PendingReview.Status.OPEN)
                        .values_list("gain_action_id", "team_id"))
+        # While a game's own clock stands still, a claim made again has the time of the one before it.
+        replaced = {}
+        if game.has_clock:
+            for event_id, content in GameAction.objects.filter(game=game, event_type="route_point.unclaim") \
+                    .order_by("id").values_list("id", "event_content"):
+                replaced[content.get("team"), content.get("route_point")] = event_id
         for effect in effects:
             content = effect.action.event_content
+            if effect.action_id < replaced.get((content.get("team"), content.get("route_point")), 0):
+                continue
             if effect.gain.pending:
                 why = PENDING
             elif (effect.gain.action_id, effect.gain.to_team_id) in reviewed:
                 why = IN_REVIEW
             else:
                 continue
-            note(content.get("team"), content.get("route_point"), effect.action.created_at, why)
+            note(content.get("team"), content.get("route_point"), effect.action.time, why)
     return result

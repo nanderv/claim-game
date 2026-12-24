@@ -19,6 +19,7 @@ from challenges.play import (
     remove_award,
     reopen_challenge,
 )
+from game import clock
 from game.coins import change_coins
 from game.map_versions import move_to_version
 from game.models import Claim, Game, GameAction, Team, TeamPosition
@@ -183,6 +184,7 @@ class ReplayTests(TimelineTestBase):
         for override in ("inactive", "active"):
             self.client.post(game_url(self, "game.override", role="helpdesk"), {"override": override})
             time_limits.run_due()
+            clock.run_due()
         self.assertTrue(GameAction.objects.filter(game=self.game, event_type="challenge.clock").exists())
         self.assert_replays()
 

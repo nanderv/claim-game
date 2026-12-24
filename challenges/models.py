@@ -7,9 +7,9 @@ from datetime import datetime, timedelta
 
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.utils import timezone
 
 from game import rewards
+from game.clock import GameTimeField
 from game.features import FeatureSettings
 from game.models import Game, Team
 
@@ -289,7 +289,7 @@ class Challenge(models.Model):
     def time_is_up(self, now: datetime | None = None) -> bool:
         """Whether its deadline passed: teams can no longer do it, also in the seconds before
         the scheduler closes it (challenges/time_limits.py)."""
-        return self.expires_at is not None and self.expires_at <= (now or timezone.now())
+        return self.expires_at is not None and self.expires_at <= (now or self.game.now())
 
     def start_clock(self, running: bool, now: datetime) -> None:
         """Give it all of its time limit from `now`, or from when players can play (not `running`). Unsaved."""
@@ -358,7 +358,7 @@ class ChallengeCompletion(models.Model):
     """A team did a challenge: the helpdesk awarded it, with this reward. A team does a challenge once."""
     challenge = models.ForeignKey(Challenge, on_delete=models.CASCADE, related_name="completions")
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="+")
-    completed_at = models.DateTimeField(default=timezone.now)
+    completed_at = GameTimeField()
     awarded_coins = models.IntegerField(default=0)
     awarded_text = models.CharField(max_length=200, blank=True)
 
@@ -406,7 +406,7 @@ class ChallengeReport(models.Model):
     # How near the team's GPS came to the challenge, when it has a location: when it reported it, or when
     # it started trying it if that was nearer. None without a position.
     distance_m = models.FloatField(null=True, blank=True)
-    created_at = models.DateTimeField(default=timezone.now)
+    created_at = GameTimeField()
     status = models.TextField(choices=Status.choices, default=Status.OPEN, blank=True)
     # Why the helpdesk rejected it or undid its award, for the team.
     reason = models.CharField(max_length=500, blank=True)
@@ -467,7 +467,7 @@ class ChallengeAttempt(models.Model):
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="+")
     # Who started it; empty once the user is deleted.
     user = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
-    started_at = models.DateTimeField(default=timezone.now)
+    started_at = GameTimeField()
     # How near the team's GPS came to the challenge when it started (for auto-approve); None without
     # a position or a location.
     distance_m = models.FloatField(null=True, blank=True)

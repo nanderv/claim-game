@@ -31,12 +31,14 @@ type Store interface {
 	Event(ctx context.Context, id int64) (Event, error)
 }
 
-// The JSON matches game_action_to_dict in game/views.py.
+// The JSON matches game_action_to_dict in game/views.py. A simulated game may have a clock of its
+// own (game/clock.py): its events carry the time in the game, happened_at. Replaying goes by
+// created_at, which is always the real time.
 const eventColumns = `
 	id, game_id, COALESCE(visible_to_team_id, 0),
 	json_build_object(
 		'id', id,
-		'timestamp', created_at,
+		'timestamp', COALESCE(happened_at, created_at),
 		'game', game_id,
 		'event_type', event_type,
 		'event_content', event_content

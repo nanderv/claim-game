@@ -435,7 +435,7 @@ def award(game: Game, team: Team, formula, user, *, source: str, title: str, pic
         if pending and not coins_only(option):
             RewardChoice.objects.create(game=game, team=team, source=source, title=title,
                                         formula=options(formula), pending=True, picked=index,
-                                        picked_at=timezone.now())
+                                        picked_at=game.now())
             result.held = held_texts(option, game)
     elif result.options:
         result.choice = RewardChoice.objects.create(game=game, team=team, source=source, title=title,
@@ -578,7 +578,7 @@ def pick(game: Game, choice_id: int, team: Team, index: int, user) -> list[GameA
         given = grant_option(game, team, option, user, source=choice.source, title=choice.title,
                              pending=choice.pending)
         events.extend(_events_since(game, team, last))
-        choice.picked, choice.picked_at = index, timezone.now()
+        choice.picked, choice.picked_at = index, game.now()
         choice.save(update_fields=["picked", "picked_at", "coins"])
         events.append(GameAction.objects.create(
             game=game, user=user, event_type=PICK_EVENT, visible_to_team=team,
@@ -635,7 +635,7 @@ def pick_on_map(game: Game, choice_id: int, team: Team, route_point_id: int, use
         free_claim(game, team, route_point, user)
         claimed = _events_since(game, team, last)
         option = [{"kind": ClaimReward.key, "route_points": [str(route_point.key)]}]
-        choice.formula, choice.picked, choice.picked_at = [option], 0, timezone.now()
+        choice.formula, choice.picked, choice.picked_at = [option], 0, game.now()
         choice.save(update_fields=["formula", "picked", "picked_at"])
         return [GameAction.objects.create(
             game=game, user=user, event_type=PICK_EVENT, visible_to_team=team,

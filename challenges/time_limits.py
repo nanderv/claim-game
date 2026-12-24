@@ -32,7 +32,7 @@ from challenges import attempts
 from challenges.forms import ChallengeForm
 from challenges.models import Challenge, ChallengeAttempt, ChallengeSettings
 from challenges.play import CLOSE_EVENT, open_challenges, replace_expired
-from game.models import Game, GameAction
+from game.models import Game, GameAction, own_clock_q
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +46,12 @@ def clock_runs(game: Game, now: datetime) -> bool:
 
 
 def run_due(now: datetime | None = None) -> int:
-    """Start, stop and close what is due in every game. Returns how many challenges closed."""
+    """Start, stop and close what is due in every game on real time. Returns how many challenges
+    closed. Those with a clock of their own have their turn with it (game/clock.py)."""
     now = now or timezone.now()
     games = Game.objects.filter(id__in=Challenge.objects.filter(
-        time_limit__isnull=False, dropped_at__isnull=False, closed_at__isnull=True).values("game"))
+        time_limit__isnull=False, dropped_at__isnull=False, closed_at__isnull=True).values("game")) \
+        .exclude(own_clock_q())
     closed = 0
     for game in games.order_by("id"):
         try:
@@ -107,6 +109,14 @@ def run_game(game: Game, now: datetime) -> int:
     return len(expired)
 
 
+def next_due(game: Game, after: datetime) -> datetime | None:
+    """The first deadline after `after` of the game's open challenges, while their clocks run."""
+    if not clock_runs(game, after):
+        return None
+    return open_challenges(game).filter(expires_at__gt=after).order_by("expires_at") \
+        .values_list("expires_at", flat=True).first()
+
+
 def save_details(challenge: Challenge) -> None:
     """Save a challenge whose details were edited (`ChallengeForm`): only those, as it may have
     dropped, closed or failed since it was read. Another time limit moves its deadline by the
@@ -120,7 +130,7 @@ def save_details(challenge: Challenge) -> None:
         setattr(challenge, name, getattr(current, name))
     if challenge.time_limit != before and challenge.dropped_at is not None and challenge.closed_at is None:
         if challenge.time_limit is None or before is None:
-            now = timezone.now()
+            now = challenge.game.now()
             challenge.start_clock(clock_runs(challenge.game, now), now)
         else:
             more = timedelta(minutes=challenge.time_limit - before)

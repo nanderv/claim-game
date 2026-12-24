@@ -211,7 +211,7 @@ class PastLayer extends GameLayer {
             teams: state.teams.map((team) => ({...team, coins: 0, pending: 0})),
             claims: [], score_entries: [], positions: [], trails: [], members: [], recent_event_ids: [],
             reward_choices: [], claim_flags: [], pending_reviews: [], bounty_claims: [], photobook_entries: [],
-            challenge_reports: [], bounties: [], bounty_drops: [], challenges: [], challenge_list: [],
+            challenge_reports: [], planned_moves: [], bounties: [], bounty_drops: [], challenges: [], challenge_list: [],
             goals_enabled: false, goals: [],
             // Whoever looks back is nobody in particular, but sees every team.
             my_team: null, is_helpdesk: false,
@@ -221,6 +221,7 @@ class PastLayer extends GameLayer {
 
     restart() {
         this.applied = 0;
+        this.seenMoves = new Set();
         this.pendingEvents = new Map();
         this.changed = new Set(this.shownMap.routePoints.keys()); // route points to draw again
         this.setState(JSON.parse(this.empty));
@@ -293,6 +294,13 @@ class PastLayer extends GameLayer {
     renderMembers() {}
     renderPanel() {}
     renderCoins() {}
+    renderClock() {}
+    renderPlacesAt(move) {
+        for (const [id, {data}] of this.map.routePoints) {
+            if (data.latitude === move.latitude && data.longitude === move.longitude) this.changed.add(id);
+        }
+    }
+
     rewardChoicesChanged() {}
     flagsChanged() {}
     scheduleRender() {}
@@ -531,7 +539,7 @@ class Timeline {
     /** The slider runs from when the game got going until now. */
     setEnd() {
         this.start = this.history.start();
-        this.end = Math.max(Date.now(), this.history.times.at(-1));
+        this.end = Math.max(this.layer.now(), this.history.times.at(-1));
         this.axis = new TimeAxis(this.history.times, this.start, this.end);
         this.slider.max = Math.ceil(this.axis.length / 1000);
         const path = [];
@@ -756,6 +764,6 @@ class Timeline {
 function momentText(time) {
     const date = new Date(time);
     const clock = date.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
-    if (date.toDateString() === new Date().toDateString()) return clock;
+    if (date.toDateString() === new Date(gameNow()).toDateString()) return clock;
     return `${date.toLocaleDateString([], {day: "numeric", month: "short"})}, ${clock}`;
 }

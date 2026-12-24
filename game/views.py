@@ -8,10 +8,11 @@ from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.timezone import now
+from django.utils.dateparse import parse_datetime
+from django.utils.timezone import is_naive, now
 from django.views.decorators.http import require_POST
 
-from game import rewards, shortfalls
+from game import clock, moves, rewards, shortfalls
 from game.claims import ClaimRules, check_claim
 from game.coins import (
     COIN_EVENT,
@@ -33,8 +34,6 @@ from game.features import (
     features,
     game_markers,
     holdings_changed,
-    marker_at,
-    marker_fields,
     marker_kinds,
 )
 from game.models import (
@@ -44,6 +43,7 @@ from game.models import (
     Game,
     GameAction,
     MemberLocation,
+    PlannedMove,
     RewardChoice,
     Team,
     TeamPosition,
@@ -137,7 +137,7 @@ def game_action_to_dict(action: GameAction) -> dict:
     """The shape of an event, both in API responses and on the event stream."""
     return {
         "id": action.id,
-        "timestamp": action.created_at.isoformat(),
+        "timestamp": action.time.isoformat(),
         "game": action.game_id,
         "event_type": action.event_type,
         "event_content": action.event_content,
@@ -177,6 +177,7 @@ def view_game_map(request, game_id: str, role: str):
             "recentEventsUrl": reverse("game.events", args=args),
             # Looking back at the game (static/js/timeline.js).
             "timelineUrl": reverse("game.timeline", args=args) if assumed.is_helpdesk else None,
+            "clockUrl": reverse("game.clock", args=args) if assumed.is_helpdesk else None,
             "positionUrl": reverse("game.position", args=args),
             "overrideUrl": reverse("game.override", args=args),
             "coinsUrl": reverse("game.coins", args=args),
@@ -344,6 +345,11 @@ def game_state(request, game_id: str, role: str):
         "burn_when_cheaper": game.burn_when_cheaper,
         "unclaim_enabled": game.players_may_unclaim,
         "simulated": game.simulated,
+        # The clock of its own a simulated game may have (game/clock.py), with the server's real
+        # time: the page counts on from there, whatever the device's own clock says.
+        "clock": {**clock.clock_dict(game), "server_time": now().isoformat()} if game.has_clock else None,
+        "planned_moves": [m.to_dict() for m in PlannedMove.objects.filter(game=game).order_by("at", "id")
+                          if is_helpdesk or m.team_id == (my_team.id if my_team else None)],
         "position_visibility": game.position_visibility,
         # When hand-ins (bounty photos, challenge reports, photo book photos) pay: `Game.RewardApproval`.
         "reward_approval": game.reward_approval,
@@ -387,7 +393,7 @@ def _trail_rows(game: Game):
     (static/js/game.js keeps that point too). Without it, a team that moved
     once in the window would have no line after a reload.
     """
-    cutoff = now() - max(TRAIL_LENGTH, ClaimRules.of(game).grace)
+    cutoff = game.now() - max(TRAIL_LENGTH, ClaimRules.of(game).grace)
     columns = ("team_id", "latitude", "longitude", "created_at")
     starts = TeamPosition.objects.filter(game=game, created_at__lt=cutoff) \
         .order_by("team_id", "-created_at", "-id").distinct("team_id").values(*columns)
@@ -491,7 +497,7 @@ def claim_route_point(request, game_id, route_point_id, role):
 
     check = None
     if not role.is_helpdesk:
-        check = check_claim(ClaimRules.of(game).with_server_slack(), team, route_point, now())
+        check = check_claim(ClaimRules.of(game).with_server_slack(), team, route_point, game.now())
 
     if game.winner_takes_all:
         return _claim_winner_takes_all(request, game, route_point, team, by_helpdesk, check)
@@ -760,7 +766,7 @@ def unclaim_route_point(request, game_id, route_point_id, role):
         if claim is None:
             return error_response(f"{team.name} has not claimed this {game.term('route_point')}.", 404)
         check = None if is_helpdesk else check_claim(
-            ClaimRules.of(game).with_server_slack(), team, route_point, now())
+            ClaimRules.of(game).with_server_slack(), team, route_point, game.now())
 
         _resolve_flags(_flags(game, team, route_point, ClaimFlag.Action.CLAIM),
                        ClaimFlag.Resolution.UNCLAIMED, request.user)
@@ -822,8 +828,10 @@ def approve_flag(request, game_id, flag_id, role):
 
 
 def _resolve_flags(flags, resolution: str, user) -> int:
-    return flags.filter(resolution=ClaimFlag.Resolution.OPEN).update(
-        resolution=resolution, resolved_at=now(), resolved_by=user,
+    flags = flags.filter(resolution=ClaimFlag.Resolution.OPEN)
+    first = flags.select_related("game").first()
+    return 0 if first is None else flags.update(
+        resolution=resolution, resolved_at=first.game.now(), resolved_by=user,
     )
 
 
@@ -856,6 +864,8 @@ def set_team_position(request, game_id, role):
     move any team (`team=<id>`). In live games positions come from the tracker
     and nobody, the helpdesk included, can move a team. Moving a team to where
     it already is changes nothing and returns no event.
+
+    With `at=<ISO time>` it is a move planned for that time in the game (game/moves.py).
     """
     game, role = get_game_and_role(request, game_id, role)
     if not game.simulated:
@@ -867,35 +877,61 @@ def set_team_position(request, game_id, role):
     marker, error = _marker_for_position(request, game, markers)
     if error:
         return error
-    source = TeamPosition.Source.HELPDESK if by_helpdesk else TeamPosition.Source.SIMULATED
-
-    with transaction.atomic():
-        # Lock the team so two moves at once cannot both pass the check below.
-        Team.objects.select_for_update().filter(id=team.id).first()
+    if request.POST.get("at"):
+        try:
+            at = parse_datetime(request.POST["at"])
+        except ValueError:  # like a 13th month
+            at = None
+        if at is None or is_naive(at):
+            return error_response("Give a time, with its time zone.", 400)
+        try:
+            action = moves.plan(game, team, request.user, marker, at, by_helpdesk=by_helpdesk)
+        except moves.MoveError as error:
+            return error_response(str(error), 400)
+        return JsonResponse(game_action_to_dict(action))
+    action = moves.move_team(game, team, request.user, marker.latitude, marker.longitude, by_helpdesk=by_helpdesk)
+    if action is None:
         current = TeamPosition.objects.filter(team=team).order_by("-created_at", "-id").first()
-        if current and (current.latitude, current.longitude) == (marker.latitude, marker.longitude):
-            return JsonResponse({"unchanged": True, "position": current.to_dict(markers)})
-        position = TeamPosition.objects.create(
-            game=game, team=team, user=request.user, source=source,
-            latitude=marker.latitude, longitude=marker.longitude,
-        )
-        content = {
-            "team": team.id,
-            # The marker the team is now at: the one named, unless another is in the very same spot.
-            **marker_fields(marker_at(position, markers)),
-            "latitude": marker.latitude,
-            "longitude": marker.longitude,
-            "source": source,
-        }
-        if by_helpdesk:
-            content["by_helpdesk"] = True
-        own_team_only = game.position_visibility == Game.PositionVisibility.OWN_TEAM
-        action = GameAction.objects.create(
-            game=game, user=request.user, created_at=now(), event_type="team.position",
-            event_content=content, visible_to_team=team if own_team_only else None,
-        )
+        return JsonResponse({"unchanged": True, "position": current.to_dict(markers)})
 
     return JsonResponse(game_action_to_dict(action))
+
+
+@login_required
+@require_POST
+def cancel_planned_move(request, game_id, role, move_id):
+    """Call off a planned move: a team its own, the helpdesk any team's."""
+    game, role = get_game_and_role(request, game_id, role)
+    if role.team is None and not role.is_helpdesk:
+        return error_response("You are not in a team for this game.", 403)
+    action = moves.cancel(game, move_id, request.user, team=None if role.is_helpdesk else role.team)
+    if action is None:
+        return error_response("That move is no longer planned.", 404)
+    return JsonResponse(game_action_to_dict(action))
+
+
+@login_required
+@require_POST
+def set_clock(request, game_id, role):
+    """Helpdesk only, in a simulated game with a clock of its own (game/clock.py): let the clock run
+    (`action=run`), stop it (`pause`), or jump ahead by `minutes=<n>` (`jump`) or to the next
+    planned moment (`next`)."""
+    game, role = get_game_and_role(request, game_id, role)
+    if not role.is_helpdesk:
+        return error_response("Only the helpdesk can set the clock.", 403)
+    action, minutes = request.POST.get("action"), request.POST.get("minutes", "")
+    try:
+        if action in ("run", "pause"):
+            event = clock.set_running(game, action == "run", request.user)
+        elif action == "next":
+            event = clock.jump(game, None, request.user)
+        elif action == "jump" and is_id(minutes) and len(minutes) < 6:
+            event = clock.jump(game, timedelta(minutes=int(minutes)), request.user)
+        else:
+            return error_response("Choose run, pause, next or jump with a number of minutes.", 400)
+    except clock.ClockError as error:
+        return error_response(str(error), 409)
+    return JsonResponse(game_action_to_dict(event) if event else {"unchanged": True})
 
 
 @login_required
@@ -911,7 +947,7 @@ def set_override(request, game_id, role):
     game, role = get_game_and_role(request, game_id, role)
     if not role.is_helpdesk:
         return error_response("Only the helpdesk can switch the game on or off.", 403)
-    if game.simulated:
+    if game.always_open:
         return error_response("Simulated games are always on; they have no override.", 400)
     override = request.POST.get("override", "")
     if override not in Game.Override.values:

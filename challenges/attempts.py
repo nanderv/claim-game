@@ -32,7 +32,6 @@ Events (everyone):
 - `challenge.attempt_end`: the attempt ended ({"attempt", "challenge", "name", "team", "end", "reason"}).
 """
 from django.db import IntegrityError, transaction
-from django.utils import timezone
 
 from challenges.models import Challenge, ChallengeAttempt, ChallengeReport, ChallengeSettings
 from game.claims import ClaimRules, closest_approach_m, trail_since
@@ -56,7 +55,7 @@ def trail_distance_m(game: Game, team: Team, challenge: Challenge) -> float | No
     (game/claims.py); None without a position or a location."""
     if not challenge.has_location:
         return None
-    trail = trail_since(team, timezone.now() - ClaimRules.of(game).with_server_slack().grace)
+    trail = trail_since(team, game.now() - ClaimRules.of(game).with_server_slack().grace)
     return closest_approach_m(trail, challenge.latitude, challenge.longitude) if trail else None
 
 
@@ -165,7 +164,7 @@ def end(challenge: Challenge, how: str, user, team: Team | None = None, reason: 
         attempts = attempts.exclude(team=except_team)
     events = []
     for attempt in attempts:
-        attempt.ended_at = timezone.now()
+        attempt.ended_at = challenge.game.now()
         attempt.end = how
         attempt.reason = reason
         attempt.ended_by = user

@@ -36,6 +36,7 @@ function summary(layer) {
         positions: sorted([...layer.positions.values()].map((p) => [p.team, p.latitude, p.longitude])),
         bounties: sorted([...layer.map.bounties.values()].map(({data}) => [data.id, data.name, data.latitude, rewardOf(data)])),
         challenges: sorted([...layer.map.challenges.values()].map(({data}) => [data.id, data.name])),
+        plannedMoves: sorted([...layer.plannedMoves.values()].map((move) => [move.id, move.team, move.name])),
         challengeList: sorted([...layer.challengeList.values()].map((c) => [c.id, c.status, [...(c.teams ?? [])].sort()])),
     };
 }

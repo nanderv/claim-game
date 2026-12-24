@@ -104,6 +104,7 @@ const SEEN_EVENTS_KEPT = 5000;
 // The helpdesk's choices for a game (Game.Override on the server).
 const GOALS_RELOAD_MS = 1000; // claims often come in bursts: reload the goals once they settle
 const MAX_DROPS_SHOWN = 3; // the helpdesk panel lists this many upcoming bounty drops
+const PLAN_AHEAD_MS = 15 * 60 * 1000; // a planned move is proposed this far ahead
 const REWARD_RING_COLOR = "#10b981"; // emerald: route points a reward to pick would claim
 const OVERRIDES = [["schedule", "Run on schedule"], ["active", "Force active"], ["inactive", "Force inactive"]];
 
@@ -201,17 +202,23 @@ class GameLayer {
         this.myTeam = null;
         this.isHelpdesk = false;
         this.simulated = false;
+        this.clock = null;            // a simulated game's own clock (setClock); null: real time
+        this.clockEvent = 0;
+        this.settingClock = false;    // helpdesk: a request to set the clock is in flight
+        this.plannedMoves = new Map(); // id -> {id, team, at, name, latitude, longitude}: your team's, or all (helpdesk)
         this.lastEventId = 0;
         this.seenEvents = new Set(); // ids of applied events, oldest first
         this.source = null;
         this.streamFailures = 0;      // times in a row the event stream was lost; 0 once it is open
         this.awaitingReturn = false;  // a resync waits for the page to be shown or online again
         this.toldSessionExpired = false;
+        this.seenMoves = new Set();   // ids of move.plan and move.cancel events applied
         this.dirty = new Set();       // what scheduleRender draws at the next frame
         this.renderFrame = null;
     }
 
     async start() {
+        gameNow = () => this.now();
         await this.loadState();
         this.connect();
         // Ages ("2 min ago") and fading move on without events.
@@ -232,6 +239,7 @@ class GameLayer {
         setInterval(() => {
             tickChallengeClocks();
             this.checkChallengeTimes();
+            this.renderClock();
         }, 1000);
     }
 
@@ -287,6 +295,10 @@ class GameLayer {
         this.myTeam = state.my_team;
         this.isHelpdesk = state.is_helpdesk;
         this.simulated = state.simulated;
+        this.clock = null;
+        if (state.clock) this.setClock(state.clock, Date.now() - new Date(state.clock.server_time).getTime());
+        this.clockEvent = state.last_event_id; // an older game.clock event changes nothing
+        this.plannedMoves = new Map((state.planned_moves ?? []).map((move) => [move.id, move]));
         this.claimCapacity = state.claim_capacity ?? null;
         this.claimMode = state.claim_mode;
         this.claimRaiseMax = state.claim_raise_max;
@@ -342,9 +354,24 @@ class GameLayer {
         this.onChange?.();
     }
 
-    /** The moment this layer shows, in ms: now, or for the timeline's a moment in the past (timeline.js). */
+    /**
+     * The moment this layer shows, in ms: the time in the game (Game.now), which is the real time unless
+     * the game has a clock of its own; or for the timeline's a moment in the past (timeline.js).
+     */
     now() {
-        return Date.now();
+        if (!this.clock) return Date.now();
+        const {at, since, skew} = this.clock;
+        return since === null ? at : at + Math.max(0, Date.now() - skew - since);
+    }
+
+    /** Whether the game ignores its times and the override (Game.always_open): simulated, without a clock. */
+    get alwaysOpen() {
+        return this.simulated && !this.clock;
+    }
+
+    /** Where the game's own clock stands (game/clock.py clock_dict); `skew`: how far this device's clock is off. */
+    setClock({at, since}, skew = this.clock?.skew ?? 0) {
+        this.clock = {at: new Date(at).getTime(), since: since ? new Date(since).getTime() : null, skew};
     }
 
     renderAll() {
@@ -359,6 +386,7 @@ class GameLayer {
         this.renderMembers();
         this.renderPanel();
         this.renderCoins();
+        this.renderClock();
         this.flagsChanged();
     }
 
@@ -488,7 +516,8 @@ class GameLayer {
             return;
         }
         if (event.event_type === "team.position") {
-            this.applyPosition({...content, at: content.at ?? event.timestamp});
+            this.applyPosition({...content, at: content.at ?? event.timestamp, event: event.id});
+            this.plannedMoves.delete(content.planned);
             return;
         }
         if (event.event_type === "member.position") {
@@ -763,6 +792,27 @@ class GameLayer {
         if (event.event_type === "score.reveal" || event.event_type === "score.hide") {
             // Which score entries this viewer sees changed: the state has them.
             this.loadState().catch((error) => console.warn(error));
+            return;
+        }
+        if (event.event_type === "game.clock") {
+            if (event.id <= this.clockEvent) return; // the same event twice, or a late copy of an older one
+            this.clockEvent = event.id;
+            this.setClock(content);
+            if (content.from && !this.isHelpdesk) showToast(`The game's clock moved on to ${dateTimeText(new Date(content.at))}.`);
+            this.renderAll();
+            this.onChange?.();
+            return;
+        }
+        if (event.event_type === "move.plan" || event.event_type === "move.cancel") {
+            const id = event.event_type === "move.plan" ? content.id : content.move;
+            const move = event.event_type === "move.plan" ? content : this.plannedMoves.get(id);
+            // The same event can arrive twice, also after the move was made or called off.
+            if (this.seenMoves.has(event.id)) return;
+            this.seenMoves.add(event.id);
+            if (event.event_type === "move.plan") this.plannedMoves.set(id, content);
+            else this.plannedMoves.delete(id);
+            if (move) this.renderPlacesAt(move);
+            this.renderPanel();
             return;
         }
         if (event.event_type === "game.override") {
@@ -1098,8 +1148,10 @@ class GameLayer {
         this.positions.set(content.team, content);
         const trail = this.trailOf(content.team);
         // The same event can arrive twice (request result and stream).
-        if (!trail.some((p) => p.at === content.at)) {
-            trail.push({latitude: content.latitude, longitude: content.longitude, at: content.at});
+        // Not told by its time: while a game's own clock stands still, a team can move more than once.
+        if (!trail.some((p) => (p.event === undefined ? p.at === content.at && p.latitude === content.latitude
+            : p.event === content.event))) {
+            trail.push({latitude: content.latitude, longitude: content.longitude, at: content.at, event: content.event});
         }
         this.renderPlace(previous);
         this.renderPlace(content);
@@ -1292,8 +1344,8 @@ class GameLayer {
         for (const [value, label] of OVERRIDES) {
             const choice = button(label, value === this.override ? null : () => this.setOverride(value));
             choice.className = `btn btn-sm join-item ${value === this.override ? "btn-primary" : "btn-ghost"}`;
-            // Simulated games ignore the override: greyed out.
-            choice.disabled = this.simulated;
+            // A simulated game without a clock ignores the override: greyed out.
+            choice.disabled = this.alwaysOpen;
             choice.setAttribute("aria-pressed", value === this.override);
             choices.append(choice);
         }
@@ -1304,6 +1356,7 @@ class GameLayer {
             note.className = "opacity-70 mt-1";
             this.panel.append(note);
         }
+        if (this.clock) this.panel.prepend(this.clockSection());
         this.panel.append(this.hideSection(), this.revealSection());
         // Bounty drops and challenge drops have parts of their own in the Helpdesk view.
         const bounties = document.getElementById("bounties-body");
@@ -1565,7 +1618,7 @@ class GameLayer {
 
     /** Whether scheduled bounty drops wait (as Game.drops_paused): the game is forced inactive. */
     dropsPaused() {
-        return !this.simulated && this.override === "inactive";
+        return !this.alwaysOpen && this.override === "inactive";
     }
 
     /** The helpdesk's list of bounty drops still to come, each with "Drop now". */
@@ -1579,7 +1632,7 @@ class GameLayer {
             section.append(none);
             return section;
         }
-        if (this.simulated) {
+        if (this.alwaysOpen) {
             const byHand = textElement("p", "Simulated game: drops only run when you press “Drop now”; their times are ignored.");
             byHand.className = "opacity-70";
             section.append(byHand);
@@ -1589,11 +1642,11 @@ class GameLayer {
             paused.className = "text-error";
             section.append(paused);
         }
-        const now = Date.now();
+        const now = this.now();
         for (const drop of this.bountyDrops.slice(0, MAX_DROPS_SHOWN)) {
             const at = drop.scheduled_at ? new Date(drop.scheduled_at) : null;
             const when = at === null ? "By hand only"
-                : this.simulated ? `Planned ${dateTimeText(at)}`
+                : this.alwaysOpen ? `Planned ${dateTimeText(at)}`
                 : at <= now ? `Due since ${dateTimeText(at)}` : dateTimeText(at);
             const row = document.createElement("div");
             row.className = "flex items-center gap-2 mt-1";
@@ -1731,14 +1784,14 @@ class GameLayer {
 
     /**
      * Whether players may play now (as Game.is_open on the server): always
-     * in simulated games; in live games as the helpdesk forced it, or on
-     * schedule between the game's times.
+     * in simulated games without a clock of their own; in others as the helpdesk
+     * forced it, or on schedule between the game's times.
      */
     isOpen() {
-        if (this.simulated) return true;
+        if (this.alwaysOpen) return true;
         if (this.override !== "schedule") return this.override === "active";
         if (!this.startsAt || !this.endsAt) return false;
-        const now = Date.now();
+        const now = this.now();
         return this.startsAt <= now && now < this.endsAt;
     }
 
@@ -1747,7 +1800,7 @@ class GameLayer {
         if (this.simulated) return false;
         if (this.override !== "schedule") return this.override === "active";
         if (!this.startsAt || !this.endsAt) return false;
-        const now = Date.now();
+        const now = this.now();
         return this.startsAt - this.trackingMarginMs <= now && now < this.endsAt.getTime() + this.trackingMarginMs;
     }
 
@@ -1756,16 +1809,17 @@ class GameLayer {
         if (this.isOpen()) return "";
         if (this.override === "inactive") return "The helpdesk has paused this game.";
         if (!this.startsAt || !this.endsAt) return "This game has not been scheduled yet.";
-        if (Date.now() < this.startsAt) return `This game starts at ${dateTimeText(this.startsAt)}.`;
+        if (this.now() < this.startsAt) return `This game starts at ${dateTimeText(this.startsAt)}.`;
         return "This game has ended.";
     }
 
     /** What "Run on schedule" means for this game, for the helpdesk's panel. */
     scheduleText() {
-        if (this.simulated) return "Simulated game: always open, without live tracking. The switch does not apply.";
+        if (this.alwaysOpen) return "Simulated game: always open, without live tracking. The switch does not apply.";
         if (!this.startsAt || !this.endsAt) {
             return "No start and end time: on schedule, players can't play and nothing is tracked.";
         }
+        if (this.simulated) return `Schedule: ${dateTimeText(this.startsAt)} – ${dateTimeText(this.endsAt)}, on the game's own clock.`;
         const minutes = Math.round(this.trackingMarginMs / 60000);
         return `Schedule: ${dateTimeText(this.startsAt)} – ${dateTimeText(this.endsAt)},`
             + ` tracking from ${minutes} min before until ${minutes} min after.`;
@@ -2612,7 +2666,160 @@ class GameLayer {
         } else if (this.myTeam !== null && !here.includes(this.myTeam)) {
             actions.append(button("Move my team here", () => this.move(place)));
         }
+        if (this.clock) {
+            const spot = this.map.placesOf(placeOf(place)[0]).get(placeOf(place)[1])?.data;
+            const planned = [...this.plannedMoves.values()].filter((move) => spot
+                && move.latitude === spot.latitude && move.longitude === spot.longitude);
+            if (planned.length > 0) actions.append(this.plannedList(planned, {places: false}));
+            if (spot && (this.isHelpdesk || this.myTeam !== null)) {
+                const later = button(this.isHelpdesk ? "Move a team here later…" : "Move here later…",
+                    () => this.planMove(place, spot), "btn-outline");
+                later.classList.add("mt-1", "ml-1");
+                actions.append(later);
+            }
+        }
         return actions.childElementCount > 0 ? actions : null;
+    }
+
+    /** Planned moves, first one first, each with a button to call it off; `places`: say where to. */
+    plannedList(planned, {places = true} = {}) {
+        const list = document.createElement("div");
+        list.className = "mt-1 flex flex-col gap-1";
+        list.append(textElement("strong", "Planned moves"));
+        for (const move of [...planned].sort((a, b) => new Date(a.at) - new Date(b.at) || a.id - b.id)) {
+            const team = this.teams.get(move.team);
+            const row = document.createElement("div");
+            row.className = "flex items-center gap-2";
+            const text = document.createElement("span");
+            text.className = "flex-1";
+            text.append(`${dateTimeText(new Date(move.at))} `, ...(team ? [teamChip(team, team.id === this.myTeam)] : []),
+                places ? ` to ${move.name || "a place"}` : "");
+            row.append(text);
+            if (this.isHelpdesk || move.team === this.myTeam) {
+                const cancel = smallButton("Call off", async () => {
+                    cancel.disabled = true;
+                    const result = await this.post(`${this.config.positionUrl}/planned/${move.id}/cancel`, new URLSearchParams());
+                    if (result) {
+                        this.apply(result);
+                        row.remove();
+                        if (!list.querySelector("button")) list.remove(); // the last one
+                    } else cancel.disabled = false;
+                }, "btn-ghost");
+                cancel.setAttribute("aria-label", `Call off ${team?.name ?? "the team"}'s move at ${dateTimeText(new Date(move.at))}`);
+                row.append(cancel);
+            }
+            list.append(row);
+        }
+        return list;
+    }
+
+    /** Ask when the team (for the helpdesk: which team) will be at a place, and plan that. */
+    async planMove(place, spot) {
+        const when = document.createElement("input");
+        when.type = "datetime-local";
+        when.className = "input w-full";
+        when.required = true;
+        when.min = localInputValue(this.now() + 60 * 1000);
+        when.value = localInputValue(this.now() + PLAN_AHEAD_MS);
+        const team = document.createElement("select");
+        team.className = "select w-full";
+        for (const t of this.teams.values()) team.append(new Option(t.name, t.id));
+        const answer = await openDialog({
+            title: `Move to ${spot.name} later`,
+            body: [
+                textElement("p", `It is ${dateTimeText(new Date(this.now()))} in the game. When the clock gets to the time you pick, `
+                    + `${this.isHelpdesk ? "the team" : "your team"} moves here.`),
+                ...(this.isHelpdesk ? [dialogField("Team", team)] : []),
+                dialogField("Time in the game", when),
+            ],
+            actions: [{label: "Cancel", value: () => null},
+                {label: "Plan move", primary: true, value: () => ({at: when.value, team: team.value})}],
+        });
+        if (!answer?.at) return;
+        const [kind, id] = placeOf(place);
+        const body = new URLSearchParams({[kind]: id, at: new Date(answer.at).toISOString()});
+        if (this.isHelpdesk) body.set("team", answer.team);
+        const result = await this.post(this.config.positionUrl, body);
+        if (result) this.apply(result);
+    }
+
+    /** Draw the places at a planned move's spot again. */
+    renderPlacesAt({latitude, longitude}) {
+        for (const kind of ["route_point", "bounty", "challenge"]) {
+            for (const [id, {data}] of this.map.placesOf(kind)) {
+                if (data.latitude === latitude && data.longitude === longitude) this.renderPlace({[kind]: id});
+            }
+        }
+    }
+
+    /** The game's own clock in the navbar, for everyone; it opens what is planned. */
+    renderClock() {
+        const shown = document.getElementById("game-clock");
+        if (!shown) return;
+        shown.classList.toggle("hidden", !this.clock);
+        const time = this.clock ? new Date(this.now()).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "";
+        for (const element of document.querySelectorAll("[data-game-time]")) element.textContent = time;
+        if (!this.clock) return;
+        const running = this.clock.since !== null;
+        shown.textContent = `${running ? "🕑" : "⏸"} ${time}`;
+        const label = `The time in this game: ${dateTimeText(new Date(this.now()))}, ${running ? "running" : "paused"}`;
+        if (shown.title !== label) {
+            shown.title = label;
+            shown.setAttribute("aria-label", label);
+        }
+        if (shown.dataset.ready) return;
+        shown.dataset.ready = "1";
+        shown.addEventListener("click", () => {
+            const planned = [...this.plannedMoves.values()];
+            openDialog({
+                title: "The clock of this game",
+                body: [
+                    textElement("p", "This game has its own time, the same for everyone. The helpdesk lets it run, pauses it or jumps ahead."),
+                    planned.length ? this.plannedList(planned)
+                        : note(`No moves planned. Tap a place on the map to plan when ${this.isHelpdesk ? "a team" : "your team"} goes there.`),
+                ],
+                actions: [{label: "Close", primary: true}],
+            });
+        });
+    }
+
+    /** Helpdesk: run, pause or jump the game's own clock (game/clock.py). */
+    clockSection() {
+        const section = document.createElement("div");
+        section.className = "mb-3 pb-3 border-b border-base-300";
+        const running = this.clock.since !== null;
+        const title = document.createElement("div");
+        title.className = "flex items-center gap-2";
+        const now = new Date(this.now());
+        const time = textElement("span", now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"}));
+        time.className = "font-mono text-lg tabular-nums";
+        time.dataset.gameTime = "";
+        title.append(textElement("strong", "Clock"), time,
+            textElement("span", `${now.toLocaleDateString([], {day: "numeric", month: "short"})} · ${running ? "running" : "paused"}`));
+        const controls = document.createElement("div");
+        controls.className = "flex flex-wrap gap-1 mt-1";
+        const control = (label, body, kind = "btn-outline") => button(label,
+            this.settingClock ? null : () => this.sendClock(body), kind);
+        controls.append(
+            control(running ? "Pause" : "Run", {action: running ? "pause" : "run"}, "btn-primary"),
+            ...[5, 15, 60].map((minutes) => control(`+${minutes} min`, {action: "jump", minutes})),
+            control("To next planned", {action: "next"}),
+        );
+        const hint = note(this.settingClock ? "Moving the clock…"
+            : "For everyone in the game. A jump does everything planned on the way: drops, deadlines and moves.");
+        hint.classList.add("mt-1", "text-xs");
+        section.append(title, controls, hint);
+        if (this.plannedMoves.size > 0) section.append(this.plannedList(this.plannedMoves.values()));
+        return section;
+    }
+
+    async sendClock(body) {
+        this.settingClock = true;
+        this.renderPanel();
+        const result = await this.post(this.config.clockUrl, new URLSearchParams(body));
+        this.settingClock = false;
+        if (result && !result.unchanged) this.apply(result);
+        this.renderPanel();
     }
 
     async move(place, teamId = null) {
@@ -3540,14 +3747,20 @@ function placeKey(position) {
     return `at:${position.latitude},${position.longitude}`;
 }
 
-function ageSeconds(timestamp, now = Date.now()) {
+function ageSeconds(timestamp, now = gameNow()) {
     return timestamp ? Math.max(0, (now - new Date(timestamp).getTime()) / 1000) : Infinity;
+}
+
+/** A moment as a datetime-local input takes it: "2026-06-01T14:30" in the viewer's time zone. */
+function localInputValue(time) {
+    const date = new Date(time);
+    return new Date(time - date.getTimezoneOffset() * 60 * 1000).toISOString().slice(0, 16);
 }
 
 /** A moment in the viewer's time zone: "14:30" today, else "21 Nov, 14:30". */
 function dateTimeText(date) {
     const time = date.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-    if (date.toDateString() === new Date().toDateString()) return time;
+    if (date.toDateString() === new Date(gameNow()).toDateString()) return time;
     return `${date.toLocaleDateString([], {day: "numeric", month: "short"})}, ${time}`;
 }
 
@@ -3561,7 +3774,7 @@ function minutesText(seconds) {
  *   sent nothing new (it reports when it moves);
  * - otherwise "just now" or "last seen 7 min ago", stale after STALE_SECONDS.
  */
-function liveStatus({at, live_until: liveUntil}, now = Date.now()) {
+function liveStatus({at, live_until: liveUntil}, now = gameNow()) {
     const age = ageSeconds(at, now);
     const sharing = liveUntil && new Date(liveUntil).getTime() > now && age <= LIVE_QUIET_SECONDS;
     if (sharing) {

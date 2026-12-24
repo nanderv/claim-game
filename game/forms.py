@@ -338,6 +338,13 @@ def fix_once_played(form):
     form.fields["map"].help_text = "This game has been played on this map, so it cannot change."
     form.fields["claim_mode"].disabled = True
     form.fields["claim_mode"].help_text = "This game has been played in this mode, so it cannot change."
+    game = form.instance
+    if game.simulated:
+        # What happened has its times already, on this clock or in real time.
+        why = "This game has been played this way: reset it to change this."
+        for name in ("own_clock", "simulated") if game.has_clock else ("own_clock",):
+            form.fields[name].disabled = True
+            form.fields[name].help_text = why
 
 
 class GameAdminForm(LiveGamePeopleMixin, ClaimModeMixin, LocalScheduleMixin, forms.ModelForm):
@@ -382,7 +389,7 @@ class GameForm(LiveGamePeopleMixin, ClaimModeMixin, LocalScheduleMixin, forms.Mo
         ("Game", "What the game is called and where it is played.",
          ("name", "short_name", "description", "map", "simulated")),
         ("Schedule", "When the game runs, and whether it follows that schedule.",
-         ("starts_at", "ends_at", "override")),
+         ("own_clock", "starts_at", "ends_at", "override")),
         ("People and helpdesk", "Who runs the game, whether teams wait for the helpdesk before what they "
                                 "hand in pays, and who sees where the teams are.",
          ("helpdesk", "reward_approval", "position_visibility")),
@@ -413,7 +420,7 @@ class GameForm(LiveGamePeopleMixin, ClaimModeMixin, LocalScheduleMixin, forms.Mo
     class Meta:
         model = Game
         fields = (
-            "name", "short_name", "description", "map", "simulated", "starts_at", "ends_at", "override",
+            "name", "short_name", "description", "map", "simulated", "own_clock", "starts_at", "ends_at", "override",
             "helpdesk", "reward_approval", "position_visibility", "coins_enabled", "starting_coins", "coin_limit", "coin_limit_mode", "hide_coin_totals",
             "pending_spending", "shortfalls_go_negative", "show_pending_coins", "claim_mode", "claim_costs",
             "claim_capacity", "claim_raise_max", "claims_mandatory", "burn_cost_unclaimed", "burn_fee_unclaimed", "burn_cost_claimed", "burn_fee_claimed",
@@ -426,6 +433,7 @@ class GameForm(LiveGamePeopleMixin, ClaimModeMixin, LocalScheduleMixin, forms.Mo
         }
         labels = {
             "simulated": "Simulated game",
+            "own_clock": "Own clock (rehearse the day)",
             "starts_at": "Starts at",
             "ends_at": "Ends at",
             "override": "Run",

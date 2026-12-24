@@ -346,7 +346,7 @@ class QuestPanel {
         const end = button("End game", () => this.end(), "btn-warning");
         end.classList.replace("btn-sm", "btn-xs");
         end.title = "Score every quest that is done now; stamp the rest unfinished";
-        if (this.layer.isOpen() && !this.layer.simulated) end.title += " (the game is still running)";
+        if (this.layer.isOpen() && !this.layer.alwaysOpen) end.title += " (the game is still running)";
         row.append(text, end);
         return row;
     }
@@ -355,8 +355,8 @@ class QuestPanel {
         const body = [textElement("p", "Every team scores the quests it holds what they ask now. The others are stamped "
             + "unfinished, and no more quests are handed out, drawn, bought or picked. This cannot be undone.")];
         // Ending does not stop the game: players could still claim, and what they finish after it scores nothing.
-        // A simulated game is always open, so there it would warn every time.
-        const running = this.layer.isOpen() && !this.layer.simulated;
+        // A simulated game without a clock is always open, so there it would warn every time.
+        const running = this.layer.isOpen() && !this.layer.alwaysOpen;
         if (running) {
             const warning = textElement("p", "The game is still running: players can still claim, and quests they "
                 + "finish after this do not score. Switch the game off first to stop play at the same moment.");

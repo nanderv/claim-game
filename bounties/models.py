@@ -11,8 +11,9 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
 from game import rewards
+from game.clock import GameTimeField
 from game.features import FeatureSettings
-from game.models import Game, Team
+from game.models import Game, GameAction, Team
 from maps.models import Landmark
 from uploads.models import Photo
 
@@ -60,7 +61,7 @@ class Bounty(models.Model):
     big_zone = models.CharField(max_length=200, blank=True)
     latitude = models.FloatField()
     longitude = models.FloatField()
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = GameTimeField()
     completed_at = models.DateTimeField(null=True, blank=True)
     # The team the helpdesk awarded the bounty to.
     completed_by = models.ForeignKey(Team, on_delete=models.CASCADE, null=True, blank=True, default=None)
@@ -243,9 +244,16 @@ class BountyDrop(BountyDropRules):
         is the N of a drop with `add_claimed`."""
         claimed = Bounty.objects.filter(game_id=self.game_id, completed_by__isnull=False)
         previous = BountyDrop.objects.filter(game_id=self.game_id, executed_at__isnull=False) \
-            .exclude(pk=self.pk).order_by("-executed_at").values_list("executed_at", flat=True).first()
-        if previous is not None:
-            claimed = claimed.filter(completed_at__gt=previous)
+            .exclude(pk=self.pk).order_by("-executed_at", "-id").first()
+        if previous is not None and self.game.has_clock:
+            # While its clock stands still a lot happens at the same moment: the events tell the order.
+            events = GameAction.objects.filter(game_id=self.game_id)
+            spawn = events.filter(event_type="bounty.spawn", event_content__drop=previous.pk).order_by("-id").first()
+            won = events.filter(event_type="bounty.complete", id__gt=spawn.id if spawn else 0) \
+                .values_list("event_content__bounty", flat=True)
+            claimed = claimed.filter(id__in=list(won))
+        elif previous is not None:
+            claimed = claimed.filter(completed_at__gt=previous.executed_at)
         return claimed.count()
 
     def rules_description(self) -> str:
@@ -310,7 +318,7 @@ class BountyClaim(models.Model):
     # Sent with pending rewards: the team won the bounty right away, and got `coins`, pending.
     instant = models.BooleanField(default=False)
     coins = models.IntegerField(default=0)
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = GameTimeField()
     status = models.TextField(choices=Status.choices, default=Status.OPEN, blank=True)
     # Why the helpdesk rejected or undid it, for the team.
     reason = models.CharField(max_length=500, blank=True)

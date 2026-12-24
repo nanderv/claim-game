@@ -5,7 +5,7 @@
             <h2 class="card-title">Bounty drops</h2>
             <a href="{% url 'bounties.setup.drop_create' game.id %}" class="btn btn-sm btn-primary">Add drop</a>
         </div>
-        {% if game.simulated %}
+        {% if game.always_open %}
             <p class="text-sm opacity-70">Simulated game: drops only run by hand (“Drop now”). Their times count once the game is live.</p>
         {% endif %}
         {% if section.drops %}

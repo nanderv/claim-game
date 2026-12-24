@@ -16,6 +16,7 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
 from game import rewards
+from game.clock import GameTimeField
 from game.features import FeatureSettings
 from game.models import Game, Team
 from photobook.rewards import default_tiers, tier_rows
@@ -90,7 +91,7 @@ class PhotoEntry(models.Model):
     # the entry stays, as the record of what the team handed in and what came of it.
     photo = models.ForeignKey(Photo, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     note = models.CharField(max_length=500, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = GameTimeField()
     status = models.TextField(choices=Status.choices, default=Status.PENDING, blank=True)
     # The coins the approval paid (what the team got, after the coin limit).
     coins = models.IntegerField(default=0)

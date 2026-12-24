@@ -52,7 +52,6 @@ import random
 from dataclasses import dataclass, field
 
 from django.db import IntegrityError, transaction
-from django.utils import timezone
 
 from game.coins import NotEnoughCoins, UsesPendingCoins, bank_change
 from game.holdings import holdings, unchecked
@@ -276,7 +275,7 @@ def pick(offer: QuestOffer, quest_ids: list[int], user=None) -> GameAction:
             # The helpdesk gave the team one of them since the draw.
             raise QuestError(f"{offer.team.name} got one of those quests in the meantime: pick another.",
                              409) from None
-        offer.picked_at = timezone.now()
+        offer.picked_at = offer.game.now()
         offer.save(update_fields=["picked_at"])
         _auto_play_after(offer.game_id)
         action = _team_event(offer.team, "quest.pick", {"offer": offer.id, "quests": [tq.to_dict() for tq in kept]},
@@ -305,7 +304,7 @@ def _score(team_quest: TeamQuest, game: Game, reveal: str, user) -> GameAction:
         GameAction.objects.create(game=game, user=user, event_type="quest.played",
                                   event_content={"team": team.id, "play": action.id})
     team_quest.state = TeamQuest.State.PLAYED
-    team_quest.played_at = timezone.now()
+    team_quest.played_at = game.now()
     team_quest.save(update_fields=["state", "played_at"])
     return action
 
@@ -404,6 +403,6 @@ def end(game: Game, user=None) -> GameAction:
             else:
                 team_quest.state = TeamQuest.State.UNFINISHED
                 team_quest.save(update_fields=["state"])
-        settings.ended_at = timezone.now()
+        settings.ended_at = game.now()
         settings.save(update_fields=["ended_at"])
         return GameAction.objects.create(game=game, user=user, event_type="quest.end", event_content={})

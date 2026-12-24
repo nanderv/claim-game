@@ -108,7 +108,7 @@ def open_in(game: Game):
 
 def _close(review: PendingReview, user) -> GameAction:
     review.status = PendingReview.Status.CLOSED
-    review.closed_at = now()
+    review.closed_at = review.game.now()
     review.closed_by = user
     review.save(update_fields=["status", "closed_at", "closed_by"])
     # What it listed and the helpdesk left alone stands now.
@@ -361,7 +361,7 @@ def _settle_one(game: Game, review: PendingReview, effect: PendingEffect, choice
     else:
         resolution = Resolution.KEPT
     effect.resolution = resolution
-    effect.resolved_at = now()
+    effect.resolved_at = game.now()
     effect.resolved_by = user
     effect.save(update_fields=["resolution", "resolved_at", "resolved_by"])
     event.refresh_from_db()
