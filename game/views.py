@@ -345,6 +345,8 @@ def game_state(request, game_id: str, role: str):
         "burn_when_cheaper": game.burn_when_cheaper,
         "unclaim_enabled": game.players_may_unclaim,
         "simulated": game.simulated,
+        # For the page's estimates of travel times; live games have none.
+        "travel_speed_kmh": game.travel_speed_kmh if game.simulated else None,
         # The clock of its own a simulated game may have (game/clock.py), with the server's real
         # time: the page counts on from there, whatever the device's own clock says.
         "clock": {**clock.clock_dict(game), "server_time": now().isoformat()} if game.has_clock else None,

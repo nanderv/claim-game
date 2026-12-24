@@ -4,7 +4,7 @@ from functools import reduce
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator, RegexValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
 
@@ -172,6 +172,13 @@ class Game(models.Model):
     # to another. Saving a game without one (or on another map) takes the map's latest.
     map_version = models.ForeignKey(MapVersion, on_delete=models.PROTECT, related_name="+")
     simulated = models.BooleanField(default=False)
+    # Only for the page's estimates (static/js/travel.js): nothing holds a team to it.
+    travel_speed_kmh = models.FloatField(
+        null=True, blank=True, verbose_name="simulated travel speed",
+        validators=[MinValueValidator(0.1), MaxValueValidator(1000)],
+        help_text="Only for simulated games, in km/h. Planning a move for later then tells how far it is along the "
+                  "map's lines and how long that takes, and suggests when the team arrives. Teams can still pick another time. Empty: no estimates.",
+    )
     # A simulated game can follow its schedule on a clock of its own (game/clock.py), which
     # stood at `clock_at` at the real moment `clock_since`, or stands still there without one.
     # Empty `clock_at`: at `starts_at`, not started yet.

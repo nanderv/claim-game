@@ -104,7 +104,7 @@ const SEEN_EVENTS_KEPT = 5000;
 // The helpdesk's choices for a game (Game.Override on the server).
 const GOALS_RELOAD_MS = 1000; // claims often come in bursts: reload the goals once they settle
 const MAX_DROPS_SHOWN = 3; // the helpdesk panel lists this many upcoming bounty drops
-const PLAN_AHEAD_MS = 15 * 60 * 1000; // a planned move is proposed this far ahead
+const PLAN_AHEAD_MS = 15 * 60 * 1000; // a planned move is proposed this far ahead without a travel estimate
 const REWARD_RING_COLOR = "#10b981"; // emerald: route points a reward to pick would claim
 const OVERRIDES = [["schedule", "Run on schedule"], ["active", "Force active"], ["inactive", "Force inactive"]];
 
@@ -202,6 +202,7 @@ class GameLayer {
         this.myTeam = null;
         this.isHelpdesk = false;
         this.simulated = false;
+        this.travelSpeed = null;      // km/h teams travel at in a simulated game, for estimates; null: none
         this.clock = null;            // a simulated game's own clock (setClock); null: real time
         this.clockEvent = 0;
         this.settingClock = false;    // helpdesk: a request to set the clock is in flight
@@ -295,6 +296,7 @@ class GameLayer {
         this.myTeam = state.my_team;
         this.isHelpdesk = state.is_helpdesk;
         this.simulated = state.simulated;
+        this.travelSpeed = state.travel_speed_kmh ?? null;
         this.clock = null;
         if (state.clock) this.setClock(state.clock, Date.now() - new Date(state.clock.server_time).getTime());
         this.clockEvent = state.last_event_id; // an older game.clock event changes nothing
@@ -2720,10 +2722,28 @@ class GameLayer {
         when.className = "input w-full";
         when.required = true;
         when.min = localInputValue(this.now() + 60 * 1000);
-        when.value = localInputValue(this.now() + PLAN_AHEAD_MS);
         const team = document.createElement("select");
         team.className = "select w-full";
         for (const t of this.teams.values()) team.append(new Option(t.name, t.id));
+        const estimate = note("");
+        estimate.setAttribute("aria-live", "polite");
+        const mover = () => this.isHelpdesk ? Number(team.value) : this.myTeam;
+        const showEstimate = () => {
+            estimate.textContent = this.travelEstimate(mover(), spot, new Date(when.value).getTime());
+            estimate.classList.toggle("hidden", !estimate.textContent);
+        };
+        // The time it takes to get there is only proposed: another team's replaces it until a time is picked.
+        let picked = false;
+        const suggest = () => {
+            if (!picked) when.value = localInputValue(this.suggestedArrival(mover(), spot));
+            showEstimate();
+        };
+        when.addEventListener("input", () => {
+            picked = true;
+            showEstimate();
+        });
+        team.addEventListener("change", suggest);
+        suggest();
         const answer = await openDialog({
             title: `Move to ${spot.name} later`,
             body: [
@@ -2731,6 +2751,7 @@ class GameLayer {
                     + `${this.isHelpdesk ? "the team" : "your team"} moves here.`),
                 ...(this.isHelpdesk ? [dialogField("Team", team)] : []),
                 dialogField("Time in the game", when),
+                estimate,
             ],
             actions: [{label: "Cancel", value: () => null},
                 {label: "Plan move", primary: true, value: () => ({at: when.value, team: team.value})}],
@@ -2741,6 +2762,48 @@ class GameLayer {
         if (this.isHelpdesk) body.set("team", answer.team);
         const result = await this.post(this.config.positionUrl, body);
         if (result) this.apply(result);
+    }
+
+    /**
+     * How far `spot` is for a team along the map's lines (travel.js) and how long that takes at the game's
+     * travel speed: {before, meters, straight, minutes}, or null without a speed or a place to come from.
+     * The team comes from where it is by `at`: its last planned move before then (`before`), or else
+     * where it is now.
+     */
+    travelTo(teamId, spot, at) {
+        if (!this.travelSpeed) return null;
+        const before = [...this.plannedMoves.values()]
+            .filter((move) => move.team === teamId && new Date(move.at).getTime() <= at)
+            .sort((a, b) => new Date(a.at) - new Date(b.at) || a.id - b.id).at(-1);
+        const from = before ?? this.positions.get(teamId);
+        if (from?.latitude == null) return null;
+        this.travelNetwork ??= new TravelNetwork(
+            [...this.map.routePoints.values()].map(({data}) => data), this.map.lines.map(({data}) => data));
+        const {meters, straight} = this.travelNetwork.between(from, spot);
+        return {before, meters, straight, minutes: meters / 1000 / this.travelSpeed * 60};
+    }
+
+    /** When a team can be at `spot`, after all it has planned; without an estimate PLAN_AHEAD_MS from now. */
+    suggestedArrival(teamId, spot) {
+        const travel = this.travelTo(teamId, spot, Infinity);
+        if (!travel) return this.now() + PLAN_AHEAD_MS;
+        const leaves = Math.max(this.now(), travel.before ? new Date(travel.before.at).getTime() : 0);
+        // Whole minutes, as the input has them: rounded up, and still to come.
+        const minute = 60 * 1000;
+        return Math.max(Math.ceil((leaves + travel.minutes * minute) / minute) * minute, this.now() + minute);
+    }
+
+    /** `travelTo` in words, or "" without an estimate. */
+    travelEstimate(teamId, spot, at) {
+        const travel = this.travelTo(teamId, spot, at);
+        if (!travel) return "";
+        const {before, meters, straight} = travel;
+        const minutes = Math.round(travel.minutes);
+        const distance = `${(meters / 1000).toFixed(1)} km${straight ? " in a straight line" : ""}`;
+        return (before
+            ? `From ${before.name || "the place"}, planned for ${dateTimeText(new Date(before.at))}, that's ${distance}`
+            : `That's ${distance} away`)
+            + `, which would take ${minutes < 1 ? "less than a minute" : durationText(minutes)}.`;
     }
 
     /** Draw the places at a planned move's spot again. */
@@ -3768,6 +3831,12 @@ function minutesText(seconds) {
     return seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`;
 }
 
+/** "1 minute", "45 minutes", "1 h 5 min": exact, where minutesText rounds to hours. */
+function durationText(minutes) {
+    if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+    return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+}
+
 /**
  * How current a member's or team's location is ({at, live_until}):
  * - still sharing live: "live", or "live · not moved for 4 min" when the phone
@@ -3795,6 +3864,11 @@ function distanceMeters(a, b) {
 
 /** Distance in metres from point p to the straight line from a to b; fine at city scale. */
 function segmentDistanceMeters(p, a, b) {
+    return nearestOnSegment(p, a, b).distance;
+}
+
+/** The spot nearest to p on the straight line from a to b: {distance (metres), t (0 at a to 1 at b)}. */
+function nearestOnSegment(p, a, b) {
     const toRad = Math.PI / 180;
     const scale = Math.cos(p.latitude * toRad);
     const plane = (q) => [(q.longitude - p.longitude) * toRad * scale, (q.latitude - p.latitude) * toRad];
@@ -3803,7 +3877,7 @@ function segmentDistanceMeters(p, a, b) {
     const dx = x2 - x1, dy = y2 - y1;
     const length2 = dx * dx + dy * dy;
     const t = length2 === 0 ? 0 : Math.min(1, Math.max(0, -(x1 * dx + y1 * dy) / length2));
-    return 6371000 * Math.hypot(x1 + t * dx, y1 + t * dy);
+    return {distance: 6371000 * Math.hypot(x1 + t * dx, y1 + t * dy), t};
 }
 
 /** Route point id -> the indexes of the options of a reward to pick that claim it (game/rewards.py option_details). */
