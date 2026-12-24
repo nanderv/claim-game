@@ -10,6 +10,7 @@
 "use strict";
 
 const LINE_REACH_M = 50; // maps/geometry.py LINE_REACH
+const AT_STOP_M = 1; // a place this close to a route point is that route point
 
 class TravelNetwork {
     /** `routePoints` and `lines` as the map's data has them (maps/models.py to_dict). */
@@ -18,6 +19,7 @@ class TravelNetwork {
         this.edges = new Map(); // node -> Map of the nodes next to it -> metres
         this.parents = new Map(); // node -> another node of the same piece of line (pieceOf)
         const attached = new Map(routePoints.map(({id}) => [id, []])); // route point id -> its nodes on lines
+        this.stopOf = new Map(routePoints.map(({id}) => [stopNode(id), id])); // node -> the route point it is at
         for (const line of lines) this.addLine(line, attached);
         const byId = new Map(routePoints.map((point) => [point.id, point]));
         for (const {id, neighbours, ...spot} of routePoints) {
@@ -51,6 +53,7 @@ class TravelNetwork {
                     onSegment[segment].push({node, t});
                     this.connect(stopNode(stop.id), node, distance);
                     attached.get(stop.id).push(node);
+                    this.stopOf.set(node, stop.id);
                 }
             }
             onSegment.forEach((spots, i) => {
@@ -87,23 +90,32 @@ class TravelNetwork {
     }
 
     /**
-     * The way between two {latitude, longitude}: {meters, straight}. It follows the lines between the
+     * The way between two {latitude, longitude}: {meters, straight, stops}. It follows the lines between the
      * route points nearest to both, and goes straight for what is left at either end. When nothing
      * connects those two, the lines are followed as far as they help, from either end. `straight`: no
-     * line helps, so it is the distance as the crow flies.
+     * line helps, so it is the distance as the crow flies. `stops`: the route points on the way, in order,
+     * as [{id, meters from the start}], without those the way starts or ends at.
      */
     between(from, to) {
         const direct = distanceMeters(from, to);
         const [start, end] = [this.nearest(from), this.nearest(to)];
         // Around the same route point there is no line to follow.
-        if (start === end) return {meters: direct, straight: start === null};
-        const ways = [[from, start, to], [to, end, from]].map(([here, first, there]) => {
-            const along = this.distancesFrom(stopNode(first.id));
-            const last = this.nearest(there, ({id}) => along.has(stopNode(id)));
-            const meters = along.get(stopNode(last.id));
-            return {meters: distanceMeters(here, first) + meters + distanceMeters(last, there), straight: meters === 0};
+        if (start === end) return {meters: direct, straight: start === null, stops: []};
+        const ways = [[from, start, to], [to, end, from]].map(([here, first, there], backwards) => {
+            const reached = this.reachFrom(stopNode(first.id));
+            const last = this.nearest(there, ({id}) => reached.has(stopNode(id)));
+            const along = reached.get(stopNode(last.id)).meters;
+            const before = distanceMeters(here, first);
+            const meters = before + along + distanceMeters(last, there);
+            const ends = [[here, first], [there, last]]
+                .filter(([place, point]) => distanceMeters(place, point) <= AT_STOP_M).map(([, {id}]) => id);
+            const stops = this.stopsTo(stopNode(last.id), reached)
+                .map(({id, meters: passed}) => ({id, meters: before + passed}))
+                .filter(({id}) => !ends.includes(id));
+            if (backwards) stops.reverse().forEach((stop) => { stop.meters = meters - stop.meters; });
+            return {meters, straight: along === 0, stops};
         }).filter(({straight}) => !straight).sort((a, b) => a.meters - b.meters);
-        return ways[0] ?? {meters: direct, straight: true};
+        return ways[0] ?? {meters: direct, straight: true, stops: []};
     }
 
     /** The route point nearest to `spot`, of those that `allowed` lets through; null without any. */
@@ -117,17 +129,28 @@ class TravelNetwork {
         return best;
     }
 
-    /** Metres along the shortest way from a node to each it can reach (Dijkstra): node -> metres. */
-    distancesFrom(start) {
-        const best = new Map([[start, 0]]);
+    /** The route points along the way that `reachFrom` found to `node`: [{id, meters}], each once. */
+    stopsTo(node, reached) {
+        const stops = new Map();
+        for (let at = node; at !== null; at = reached.get(at).previous) {
+            // Going back from the end, so the first time it is passed is the one that stays.
+            const id = this.stopOf.get(at);
+            if (id !== undefined) stops.set(id, reached.get(at).meters);
+        }
+        return [...stops].map(([id, meters]) => ({id, meters})).sort((a, b) => a.meters - b.meters);
+    }
+
+    /** The shortest way from a node to each it can reach (Dijkstra): node -> {meters, previous node}. */
+    reachFrom(start) {
+        const best = new Map([[start, {meters: 0, previous: null}]]);
         const heap = [[0, start]]; // a binary heap, nearest first
         while (heap.length > 0) {
             const [meters, node] = popNearest(heap);
-            if (meters > best.get(node)) continue; // a shorter way was found since
+            if (meters > best.get(node).meters) continue; // a shorter way was found since
             for (const [next, length] of this.edges.get(node) ?? []) {
                 const total = meters + length;
-                if (total < (best.get(next) ?? Infinity)) {
-                    best.set(next, total);
+                if (total < (best.get(next)?.meters ?? Infinity)) {
+                    best.set(next, {meters: total, previous: node});
                     pushNearest(heap, [total, next]);
                 }
             }

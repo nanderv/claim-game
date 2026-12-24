@@ -176,8 +176,9 @@ class Game(models.Model):
     travel_speed_kmh = models.FloatField(
         null=True, blank=True, verbose_name="simulated travel speed",
         validators=[MinValueValidator(0.1), MaxValueValidator(1000)],
-        help_text="Only for simulated games, in km/h. Planning a move for later then tells how far it is along the "
-                  "map's lines and how long that takes, and suggests when the team arrives. Teams can still pick another time. Empty: no estimates.",
+        help_text="Only for simulated games, in km/h. Moving a team then tells how far it is along the map's lines "
+                  "and how long that takes. With a clock of its own, the game suggests when the team arrives; "
+                  "teams can still pick another time, or move instantly. Empty: no estimates.",
     )
     # A simulated game can follow its schedule on a clock of its own (game/clock.py), which
     # stood at `clock_at` at the real moment `clock_since`, or stands still there without one.

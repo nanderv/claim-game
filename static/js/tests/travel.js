@@ -75,6 +75,16 @@ check("a line without a shape", new TravelNetwork([stop(1, 0, 0, [1]), stop(2, 3
 const loop = line(1, [0, 0], [1, 0], [1, 3], [2, 3], [2, 0.02], [1, 0.02], [0, 0.02]);
 check("a stop passed twice", new TravelNetwork([stop(1, 0, 0, [1]), stop(2, 2, 1, [1])], [loop]), at(0, 0), at(2, 1), 3);
 
+// The route points on the way, in either direction, without the ends.
+const passing = new TravelNetwork([stop(1, 0, 0, [1]), stop(2, 1, 0.02, [1]), stop(3, 3, 0, [1]), stop(4, 3, 4, [1]), stop(5, 2, 0.03)], [corner]);
+const onTheWay = (a, b, network = passing) => network.between(a, b).stops.map(({id, meters}) => [id, Math.round(meters / 10) / 100]);
+assert.deepStrictEqual(onTheWay(at(0, 0), at(3, 4)), [[2, 1], [3, 3]]);
+assert.deepStrictEqual(onTheWay(at(3, 4), at(0, 0)), [[3, 4], [2, 6]]);
+assert.deepStrictEqual(onTheWay(at(-1, 0), at(3, 5)), [[1, 1], [2, 2], [3, 4], [4, 8]], "ends off the line");
+assert.deepStrictEqual(onTheWay(at(0, 0), at(1, 0.02)), []);
+const short = new TravelNetwork([stop(1, 0, 0, [1]), stop(2, 3, 0, [1]), stop(3, 3, 9)], [line(1, [0, 0], [3, 0])]);
+assert.deepStrictEqual(onTheWay(at(3, 9), at(0, 0), short), [[2, 9]], "where the line is joined, coming from off it");
+
 // In words.
 const layer = Object.assign(Object.create(GameLayer.prototype), {
     travelSpeed: 14, plannedMoves: new Map(), positions: new Map([[7, at(0, 0)]]),
@@ -83,6 +93,14 @@ const layer = Object.assign(Object.create(GameLayer.prototype), {
 const noon = new Date(2030, 5, 1, 12).getTime();
 assert.strictEqual(layer.travelEstimate(7, at(3, 4), noon), "That's 7.0 km away, which would take 30 minutes.");
 assert.strictEqual(layer.travelEstimate(8, at(3, 4), noon), "", "a team that is nowhere yet");
+// Stops on the way are timed back from the arrival; without the time for that, spread over what there is.
+const minutesOf = (stops) => stops.map(({id, at: time}) => [id, Math.round((time - noon) / 60000)]);
+const trip = {before: undefined, meters: 7000, minutes: 30, stops: [{id: 2, meters: 3500}]};
+layer.now = () => noon;
+assert.deepStrictEqual(minutesOf(layer.stopTimes(trip, noon + 60 * 60000)), [[2, 45]], "leaves as late as it can");
+assert.deepStrictEqual(minutesOf(layer.stopTimes(trip, noon + 10 * 60000)), [[2, 5]], "goes faster");
+assert.deepStrictEqual(minutesOf(layer.stopTimes({...trip, before: {at: new Date(noon + 20 * 60000).toISOString()}}, noon + 40 * 60000)),
+    [[2, 30]], "not before it gets to where it comes from");
 // The time proposed is when the team gets there: from where it is now, or after what it has planned.
 const minute = 60000;
 layer.now = () => noon + 5000;

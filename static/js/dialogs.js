@@ -13,7 +13,7 @@ let dialogCount = 0;
  * Open a modal and resolve with the `value()` of the action that closed it,
  * or null when it was dismissed.
  *
- * `actions` are {label, value, primary, ref}. `value` may return undefined to
+ * `actions` are {label, value, primary, kind, ref}. `kind` is a button class for one that is not primary. `value` may return undefined to
  * keep the modal open (e.g. when the input is invalid). The primary action also
  * runs on Enter in an input. `ref`, if given, gets the action's button, e.g. to
  * change its label later. `wide` makes it nearly as wide as the screen, e.g. for cards to pick from.
@@ -50,7 +50,7 @@ function openDialog({title, body = [], actions, wide = false}) {
         for (const action of actions) {
             const element = textElement("button", action.label);
             element.type = action.primary ? "submit" : "button";
-            element.className = action.primary ? "btn btn-primary" : "btn";
+            element.className = action.primary ? "btn btn-primary" : `btn ${action.kind ?? ""}`.trim();
             if (!action.primary) element.addEventListener("click", () => finish(action));
             action.ref?.(element);
             buttons.append(element);
