@@ -262,8 +262,14 @@ class GameLayer {
             throw new Error(`Loading game state failed: ${response.status}`);
         }
         if (!isJson(response)) throw new SessionExpired();
-        const state = await response.json();
+        this.setState(await response.json());
+        // The events since the last state did not come through the stream
+        // (it had failed): the event log fetches them itself.
+        document.dispatchEvent(new CustomEvent("game:state"));
+    }
 
+    /** Take over a whole game state, as the server sends it (game/views.py game_state), and draw it. */
+    setState(state) {
         this.teams = new Map(state.teams.map((team) => [team.id, team]));
         this.coinEvents = new Map();
         this.scoreEntries = new Map((state.score_entries ?? []).map((entry) => [entry.id, entry]));
@@ -334,9 +340,11 @@ class GameLayer {
         this.map.setChallenges(state.challenges ?? []);
         this.renderAll();
         this.onChange?.();
-        // The events since the last state did not come through the stream
-        // (it had failed): the event log fetches them itself.
-        document.dispatchEvent(new CustomEvent("game:state"));
+    }
+
+    /** The moment this layer shows, in ms: now, or for the timeline's a moment in the past (timeline.js). */
+    now() {
+        return Date.now();
     }
 
     renderAll() {
@@ -778,6 +786,8 @@ class GameLayer {
             return;
         }
         this.render(routePoint);
+        // An inbox item there says who holds the route point now.
+        if (this.flagsFor(routePoint).length > 0) this.flagsChanged();
         this.reloadGoals();
     }
 
@@ -1147,15 +1157,16 @@ class GameLayer {
         const shown = Math.min(this.trailShownSeconds ?? this.trailSeconds, this.trailSeconds);
         const keepSeconds = Math.max(this.trailSeconds, this.claimRules.grace_seconds);
         const trails = [];
+        const now = this.now();
         for (const [teamId, points] of this.trails) {
             const team = this.teams.get(teamId);
             // Keep one point older than the window, so the line runs up to its edge.
-            while (points.length > 1 && ageSeconds(points[1].at) > keepSeconds) {
+            while (points.length > 1 && ageSeconds(points[1].at, now) > keepSeconds) {
                 points.shift();
             }
             if (!team || shown <= 0) continue;
             let first = 0;
-            while (first < points.length - 1 && ageSeconds(points[first + 1].at) > shown) {
+            while (first < points.length - 1 && ageSeconds(points[first + 1].at, now) > shown) {
                 first++;
             }
             const recent = points.slice(first);
@@ -1163,7 +1174,7 @@ class GameLayer {
                 trails.push({
                     key: teamId,
                     color: team.color,
-                    points: recent.map((p) => ({...p, fade: Math.min(ageSeconds(p.at) / shown, 1)})),
+                    points: recent.map((p) => ({...p, fade: Math.min(ageSeconds(p.at, now) / shown, 1)})),
                 });
             }
         }
@@ -1196,7 +1207,7 @@ class GameLayer {
             const team = this.teams.get(position.team);
             if (team) {
                 const live = position.source === "live";
-                const status = liveStatus(position);
+                const status = liveStatus(position, this.now());
                 let label = team.name;
                 const near = this.nearText(position);
                 if (near) label += ` · ${near}`;
@@ -3529,8 +3540,8 @@ function placeKey(position) {
     return `at:${position.latitude},${position.longitude}`;
 }
 
-function ageSeconds(timestamp) {
-    return timestamp ? Math.max(0, (Date.now() - new Date(timestamp).getTime()) / 1000) : Infinity;
+function ageSeconds(timestamp, now = Date.now()) {
+    return timestamp ? Math.max(0, (now - new Date(timestamp).getTime()) / 1000) : Infinity;
 }
 
 /** A moment in the viewer's time zone: "14:30" today, else "21 Nov, 14:30". */
@@ -3550,9 +3561,9 @@ function minutesText(seconds) {
  *   sent nothing new (it reports when it moves);
  * - otherwise "just now" or "last seen 7 min ago", stale after STALE_SECONDS.
  */
-function liveStatus({at, live_until: liveUntil}) {
-    const age = ageSeconds(at);
-    const sharing = liveUntil && new Date(liveUntil).getTime() > Date.now() && age <= LIVE_QUIET_SECONDS;
+function liveStatus({at, live_until: liveUntil}, now = Date.now()) {
+    const age = ageSeconds(at, now);
+    const sharing = liveUntil && new Date(liveUntil).getTime() > now && age <= LIVE_QUIET_SECONDS;
     if (sharing) {
         return {text: age < 90 ? "live" : `live · not moved for ${minutesText(age)}`, stale: false};
     }

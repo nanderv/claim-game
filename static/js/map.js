@@ -1054,8 +1054,10 @@ function challengeTimeIsUp({expires_at: expiresAt}) {
 }
 
 /** What is left of a challenge's time limit, as a line `tickChallengeClocks` keeps up to date; null without one. */
-function challengeClock({time_limit: limit, expires_at: expiresAt, time_left_seconds: left}) {
+function challengeClock({time_limit: limit, expires_at: expiresAt, time_left_seconds: left, past = false}) {
     if (!limit) return null;
+    // Looking back (timeline.js): what was left at that moment, standing still.
+    if (past && left != null) return textElement("p", `⏱ ${countdownText(left)} left`);
     if (expiresAt == null) {
         // The clock only runs while players can play.
         return textElement("p", left == null ? `⏱ Time limit: ${timeLimitText(limit)}`
