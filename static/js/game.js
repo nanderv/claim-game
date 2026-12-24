@@ -105,6 +105,7 @@ const SEEN_EVENTS_KEPT = 5000;
 // The helpdesk's choices for a game (Game.Override on the server).
 const GOALS_RELOAD_MS = 1000; // claims often come in bursts: reload the goals once they settle
 const MAX_DROPS_SHOWN = 3; // the helpdesk panel lists this many upcoming bounty drops
+const PLAN_STOPS_KEY = "claimgame.planStops"; // localStorage: whether planned moves take in the stops on the way
 const PLAN_AHEAD_MS = 15 * 60 * 1000; // a planned move is proposed this far ahead without a travel estimate
 const REWARD_RING_COLOR = "#10b981"; // emerald: route points a reward to pick would claim
 const OVERRIDES = [["schedule", "Run on schedule"], ["active", "Force active"], ["inactive", "Force inactive"]];
@@ -2739,6 +2740,9 @@ class GameLayer {
         const withStops = document.createElement("input");
         withStops.type = "checkbox";
         withStops.className = "checkbox checkbox-sm";
+        // As this browser last had it (views.js).
+        withStops.checked = loadFlag(PLAN_STOPS_KEY);
+        withStops.addEventListener("change", () => saveFlag(PLAN_STOPS_KEY, withStops.checked));
         const stopsText = textElement("span", "");
         const stopsField = document.createElement("label");
         stopsField.className = "flex items-center gap-2";
