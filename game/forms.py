@@ -225,6 +225,7 @@ class ClaimModeMixin:
         "burn_fee_claimed": {**MANDATORY, "burn_cost_claimed": [Game.BurnCost.FIXED_FEE]},
         "burn_to_holder": MANDATORY,
         "burn_when_cheaper": MANDATORY,
+        "travel_speed_kmh": {"simulated": ["True"]},
     }
 
     def mark_claim_mode_fields(self):
@@ -239,7 +240,7 @@ class ClaimModeMixin:
                 # A new game's form takes its initial values from the form fields, not the model.
                 initial=model_field.default, widget=forms.RadioSelect,
             )
-        for name in {*Game.CLAIM_MODE_FIELDS, *self.COIN_FIELDS}:
+        for name in {*Game.CLAIM_MODE_FIELDS, *self.COIN_FIELDS, *self.SHOW_IF}:
             if name not in self.fields:
                 continue
             show_if = {**self.SHOW_IF.get(name, {})}
@@ -387,7 +388,7 @@ class GameForm(LiveGamePeopleMixin, ClaimModeMixin, LocalScheduleMixin, forms.Mo
     # Shown in this order, under these headings and descriptions (templates/game/setup/game_form.html).
     SECTIONS = (
         ("Game", "What the game is called and where it is played.",
-         ("name", "short_name", "description", "map", "simulated")),
+         ("name", "short_name", "description", "map", "simulated", "travel_speed_kmh")),
         ("Schedule", "When the game runs, and whether it follows that schedule.",
          ("own_clock", "starts_at", "ends_at", "override")),
         ("People and helpdesk", "Who runs the game, whether teams wait for the helpdesk before what they "
@@ -410,8 +411,9 @@ class GameForm(LiveGamePeopleMixin, ClaimModeMixin, LocalScheduleMixin, forms.Mo
     # How deep each setting hangs in the tree under the claim mode: a setting
     # sits under the one that makes it matter (the burn settings only matter
     # when claiming is mandatory; a flat fee and paying the other team under
-    # the outcome they belong to).
+    # the outcome they belong to). The travel speed hangs under the simulated switch.
     TREE_DEPTH = {
+        "travel_speed_kmh": 1,
         "claim_costs": 1, "claim_capacity": 1, "claim_raise_max": 1, "claims_mandatory": 1,
         "burn_cost_unclaimed": 2, "burn_fee_unclaimed": 3, "burn_cost_claimed": 2, "burn_fee_claimed": 3,
         "burn_to_holder": 3, "burn_when_cheaper": 2, "unclaim_enabled": 1,
@@ -420,7 +422,8 @@ class GameForm(LiveGamePeopleMixin, ClaimModeMixin, LocalScheduleMixin, forms.Mo
     class Meta:
         model = Game
         fields = (
-            "name", "short_name", "description", "map", "simulated", "own_clock", "starts_at", "ends_at", "override",
+            "name", "short_name", "description", "map", "simulated", "travel_speed_kmh", "own_clock", "starts_at",
+            "ends_at", "override",
             "helpdesk", "reward_approval", "position_visibility", "coins_enabled", "starting_coins", "coin_limit", "coin_limit_mode", "hide_coin_totals",
             "pending_spending", "shortfalls_go_negative", "show_pending_coins", "claim_mode", "claim_costs",
             "claim_capacity", "claim_raise_max", "claims_mandatory", "burn_cost_unclaimed", "burn_fee_unclaimed", "burn_cost_claimed", "burn_fee_claimed",
@@ -433,6 +436,7 @@ class GameForm(LiveGamePeopleMixin, ClaimModeMixin, LocalScheduleMixin, forms.Mo
         }
         labels = {
             "simulated": "Simulated game",
+            "travel_speed_kmh": "Simulated travel speed (km/h)",
             "own_clock": "Own clock (rehearse the day)",
             "starts_at": "Starts at",
             "ends_at": "Ends at",

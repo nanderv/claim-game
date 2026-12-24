@@ -43,7 +43,7 @@ class GameAdmin(admin.ModelAdmin):
     # The claim mode, then the settings of each mode: the form shows only the
     # chosen mode's (claim_mode_form.js).
     fieldsets = (
-        (None, {"fields": ("name", "short_name", "description", "map", "simulated")}),
+        (None, {"fields": ("name", "short_name", "description", "map", "simulated", "travel_speed_kmh")}),
         ("Schedule", {"fields": ("own_clock", "starts_at", "ends_at", "override")}),
         ("People", {"fields": ("helpdesk", "reward_approval", "position_visibility")}),
         ("Coins", {"fields": ("coins_enabled", "starting_coins", "coin_limit", "coin_limit_mode")}),
