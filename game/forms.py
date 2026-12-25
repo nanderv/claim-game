@@ -495,12 +495,6 @@ def check_team_players(game: Game, users, team_id: int | None):
         raise forms.ValidationError(
             "A player can only be in one team: " + ", ".join(f"{u} is in {t}" for u, t in taken) + "."
         )
-    helpdesk = game.helpdesk.filter(pk__in=[u.pk for u in users]) \
-        .order_by("username").values_list("username", flat=True)
-    if helpdesk:
-        raise forms.ValidationError(
-            "In a live game the helpdesk cannot play too. In the helpdesk: " + ", ".join(helpdesk) + "."
-        )
 
 
 class TeamAdminForm(forms.ModelForm):
