@@ -153,11 +153,12 @@ def game_copy(request, game_id):
 @setup_required
 @require_POST
 def game_reset(request, game_id):
+    force = request.GET.get("force", False)
     game = get_object_or_404(Game, id=game_id)
     if not can_reset(game):
         messages.error(request, f"“{game}” has already run, so it cannot be reset here.")
     else:
-        reset_game(game, request.user)
+        reset_game(game, request.user, force=force)
         messages.success(request, f"Reset “{game}”: nothing has happened in it yet.")
     return redirect("game.setup.edit", game.id)
 
