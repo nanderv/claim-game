@@ -22,6 +22,7 @@ from game.models import (
     TeamPosition,
 )
 
+admin.site.register(GameAction)
 
 def local_time_text(game: Game, value: datetime | None) -> str:
     """`value` in the game's local time, with its zone, for admin lists and read-only fields."""
