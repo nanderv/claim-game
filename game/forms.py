@@ -302,15 +302,6 @@ class LiveGamePeopleMixin:
             if several:
                 self.add_error("simulated", "Only simulated games let a player be in several teams. "
                                "Take these players out of all but one team first: " + ", ".join(several) + ".")
-        helpdesk = cleaned.get("helpdesk")
-        if helpdesk is not None:
-            players = sorted(
-                Team.users.through.objects.filter(team__game=self.instance, user__in=helpdesk)
-                .values_list("user__username", flat=True).distinct()
-            )
-            if players:
-                self.add_error("helpdesk", "In a live game the helpdesk cannot play too. "
-                               "These people are in a team: " + ", ".join(players) + ".")
         return cleaned
 
 
