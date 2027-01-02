@@ -52,6 +52,7 @@
             {% endif %}
             <div class="card-actions justify-end items-center">
                 <a href="{% url 'map.version_view' map.id version.number %}" class="btn btn-sm btn-ghost">View</a>
+                <a href="{% url 'map.version_properties' map.id version.number %}" class="btn btn-sm btn-ghost" title="Download and import route point properties as a sheet">Properties</a>
                 {% if not version.game_list %}
                     <a href="{% url 'map.version_editor' map.id version.number %}" class="btn btn-sm btn-ghost">Edit on map</a>
                     <form method="post" action="{% url 'map.version_delete' map.id version.number %}" class="inline"

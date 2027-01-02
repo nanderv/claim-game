@@ -1,3 +1,4 @@
+import base64
 import json
 from collections import defaultdict
 
@@ -11,12 +12,13 @@ from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.text import slugify
 from django.views.decorators.cache import cache_control
 from django.views.decorators.http import conditional_page, require_POST
 
 from game.forms import TagSelectMultiple
 from game.models import Game, opens_every_game
-from maps import editing, kml, searchlight
+from maps import editing, kml, property_sheets, searchlight
 from maps.copying import copy_map
 from maps.importing import KIND_LABELS, KINDS, MapImportError, import_map, load_json
 from maps.models import (
@@ -430,6 +432,97 @@ def editor_edit(request, id: str, number: int | None = None):
     except editing.EditError as error:
         return JsonResponse({"error": str(error)}, status=400)
     return JsonResponse(changes.to_dict())
+
+
+class SheetForm(forms.Form):
+    """Which properties a sheet to download has (maps/property_sheets.py)."""
+    COMMA, SEMICOLON = ",", ";"
+
+    properties = forms.MultipleChoiceField(required=False)
+    new_name = forms.CharField(required=False, max_length=property_sheets.NAME_LENGTH)
+    new_kind = forms.ChoiceField(choices=[("single", "Single value"), ("list", "List")], required=False)
+    separator = forms.ChoiceField(choices=[
+        (COMMA, "Comma (Google Sheets, LibreOffice, English Excel)"),
+        (SEMICOLON, "Semicolon (Excel in Dutch, German and most of Europe)"),
+    ], required=False)
+
+    def __init__(self, found, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["properties"].choices = [(info.name, info.name) for info in found]
+
+
+# How many changes the preview of a sheet lists. What is removed comes first.
+PREVIEW_CHANGES = 500
+
+
+@login_required
+@permission_required("map.change_map", raise_exception=True)
+def properties(request, id: str, number: int):
+    """The properties of a version's route points as a sheet (maps/property_sheets.py): pick what to
+    download, or upload one. An upload first shows what it would change; saving is a second post, which
+    brings the sheet along and is refused when the changes are no longer those shown."""
+    mp = get_object_or_404(Map, id=id)
+    version = _version(mp, number)
+    context = {"map": mp, "version": version, "found": property_sheets.describe(version), "in_use": version.in_use(),
+               "form": SheetForm([]), **theme_context(mp, f"map-{mp.id}")}
+    if request.method != "POST":
+        return render(request, "map_properties.html", context)
+    try:
+        if "save" in request.POST:
+            try:
+                data = base64.b64decode(request.POST.get("sheet", ""), validate=True)
+            except ValueError as error:
+                raise property_sheets.SheetError("Upload the sheet again.") from error
+        elif "file" in request.FILES:
+            if request.FILES["file"].size > property_sheets.MAX_SHEET_BYTES:
+                raise property_sheets.SheetError("The file is too large (at most 1 MB).")
+            data = request.FILES["file"].read()
+        else:
+            raise property_sheets.SheetError("Pick a file to import.")
+        if context["in_use"]:
+            raise property_sheets.SheetError(f"{version.label} cannot change: {_in_use_reason(version)}.")
+        sheet = property_sheets.read(property_sheets.decode(data))
+        if "save" in request.POST:
+            done = property_sheets.apply(version, sheet, request.POST.get("digest", ""))
+            if done is not None:
+                count = len(done.route_points)
+                messages.success(request, f"Changed the properties of {count} route point{'' if count == 1 else 's'}.")
+                return redirect("map.version_properties", mp.id, version.number)
+            messages.warning(request, "The map changed since you saw this preview. Check it again.")
+        plan = property_sheets.plan(version, sheet)
+    except property_sheets.SheetError as error:
+        return render(request, "map_properties.html", {**context, "error": str(error)}, status=400)
+    return render(request, "map_properties_preview.html", {
+        **context, "plan": plan, "sheet": base64.b64encode(data).decode(), "shown": plan.changes[:PREVIEW_CHANGES],
+        "more": max(0, len(plan.changes) - PREVIEW_CHANGES),
+        "counts": [(action, plan.count(action)) for action in ("removed", "changed", "added")],
+    })
+
+
+@login_required
+@permission_required("map.change_map", raise_exception=True)
+def properties_sheet(request, id: str, number: int):
+    """Download a version's sheet with the picked properties."""
+    mp = get_object_or_404(Map, id=id)
+    version = _version(mp, number)
+    found = property_sheets.describe(version)
+    form = SheetForm(found, data=request.GET)
+    try:
+        if not form.is_valid():
+            raise property_sheets.SheetError("Pick the properties again: the map changed, or the new name is too long.")
+        values = form.cleaned_data
+        text = property_sheets.write(version, values["properties"], new=values["new_name"],
+                                     new_is_list=values["new_kind"] == "list",
+                                     delimiter=values["separator"] or SheetForm.COMMA)
+    except property_sheets.SheetError as error:
+        return render(request, "map_properties.html", {
+            "map": mp, "version": version, "found": found, "in_use": version.in_use(), "form": SheetForm([]),
+            "error": str(error), **theme_context(mp, f"map-{mp.id}"),
+        }, status=400)
+    # The mark at the start tells Excel that it is UTF-8.
+    response = HttpResponse("\ufeff" + text, content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{slugify(mp.name) or "map"}-{version.label}-properties.csv"'
+    return response
 
 
 class CopyMapForm(forms.Form):

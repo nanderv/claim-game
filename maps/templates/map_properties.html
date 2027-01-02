@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Properties · {{ map.name }}{% endblock %}
+{% block content %}
+<div class="p-4 max-w-3xl w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'map.list' %}">Maps</a></li>
+            <li><a href="{% url 'map.versions' map.id %}">{{ map.name }}</a></li>
+            <li>Properties of {{ version.label }}</li>
+        </ul>
+    </div>
+    <h1 class="text-2xl font-bold">Route point properties of {{ map.name }} {{ version.label }}</h1>
+    {% if error %}<div role="alert" class="alert alert-error">{{ error }}</div>{% endif %}
+
+    <form method="get" action="{% url 'map.version_properties_sheet' map.id version.number %}" class="card bg-base-100 shadow">
+        <div class="card-body gap-3">
+            <h2 class="card-title">1. Download a sheet</h2>
+            <p class="text-sm opacity-70">A CSV file with a row for each route point, filled in with the properties you tick.</p>
+            {% if found %}
+            <div class="overflow-x-auto">
+                <table class="table table-sm">
+                    <thead><tr><th></th><th>Property</th><th>Route points</th><th>Holds</th><th>Example</th></tr></thead>
+                    <tbody>
+                    {% for info in found %}
+                        <tr>
+                            <td><input type="checkbox" class="checkbox checkbox-sm" name="properties" value="{{ info.name }}"
+                                       aria-label="{{ info.name }}" {% if info.problem %}disabled{% else %}checked{% endif %}></td>
+                            <td class="font-semibold">{{ info.name }}</td>
+                            <td>{{ info.count }}</td>
+                            <td>{{ info.kinds|join:", " }}{% if info.problem %}<br><span class="text-xs opacity-70">Not in sheets: {{ info.problem }}</span>{% endif %}</td>
+                            <td>{{ info.example|truncatechars:40 }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-sm">No route point has properties yet. Name one to start with.</p>
+            {% endif %}
+            <div class="flex flex-wrap gap-2 items-end">
+                <label class="flex flex-col gap-1 text-sm">Add a new property
+                    <input type="text" name="new_name" maxlength="200" class="input input-sm" placeholder="Bus lines"></label>
+                <label class="flex flex-col gap-1 text-sm">It holds a
+                    <select name="new_kind" class="select select-sm">
+                        {% for value, label in form.fields.new_kind.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                    </select></label>
+            </div>
+            <label class="flex flex-col gap-1 text-sm">Separator
+                <select name="separator" class="select select-sm w-full max-w-md">
+                    {% for value, label in form.fields.separator.choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                </select></label>
+            <div class="card-actions justify-end"><button type="submit" class="btn btn-primary">Download</button></div>
+        </div>
+    </form>
+
+    <div class="card bg-base-100 shadow">
+        <div class="card-body gap-3">
+            <h2 class="card-title">2. Fill it in</h2>
+            <ul class="list-disc pl-5 text-sm flex flex-col gap-1">
+                <li>The first row names the columns, and their order does not matter. Keep the ID column.</li>
+                <li>A list has a column for each item, all with the same name ending in “[]”. Add more if you need them.</li>
+                <li>An empty cell changes nothing. To remove what a row leaves empty, put “yes” under “clear”: every
+                    property in the sheet that is empty in that row goes.</li>
+                <li>Use “true” for a property that a route point simply has, such as “museum”.</li>
+                <li>Name, zone and lines are there to read: changing them does nothing.</li>
+            </ul>
+        </div>
+    </div>
+
+    <form method="post" enctype="multipart/form-data" class="card bg-base-100 shadow">
+        <div class="card-body gap-3">
+            <h2 class="card-title">3. Import it</h2>
+            {% if in_use %}
+            <p class="text-sm">Games play on {{ version.label }}, so it cannot change.
+                <a class="link" href="{% url 'map.versions' map.id %}">Make a new version</a> and import there: a sheet
+                from {{ version.label }} works for it too.</p>
+            {% else %}
+            {% csrf_token %}
+            <p class="text-sm opacity-70">You first see what changes. Nothing is saved until you confirm.</p>
+            <input type="file" name="file" accept=".csv,text/csv" required class="file-input w-full" aria-label="Sheet (CSV)">
+            <div class="card-actions justify-end"><button type="submit" class="btn btn-primary">Preview</button></div>
+            {% endif %}
+        </div>
+    </form>
+</div>
+{% endblock %}
