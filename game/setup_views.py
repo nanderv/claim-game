@@ -42,7 +42,7 @@ from game.models import (
     TeamPosition,
 )
 from game.resetting import can_reset, reset_game
-from game.wipes import WIPE_DELAY, CannotWipe, cancel_wipe, plan_wipe
+from game.wipes import WIPE_DELAYS, CannotWipe, cancel_wipe, plan_wipe, wipe_now
 from maps.models import MapVersion
 
 PERMISSION = "game.change_game"
@@ -130,7 +130,8 @@ def game_edit(request, game_id):
         "game": game,
         "can_reset": can_reset(game),
         "wipe": GameWipe.objects.filter(game=game).select_related("user").first(),
-        "wipe_days": WIPE_DELAY.days,
+        "reset_days": WIPE_DELAYS[GameWipe.Kind.RESET].days,
+        "delete_days": WIPE_DELAYS[GameWipe.Kind.DELETE].days,
         **map_version_context(game),
         "teams": game.team_set.order_by("name").prefetch_related("users"),
         # Sections the features it uses add, such as the bounty drops (game/features.py).
@@ -182,6 +183,26 @@ def game_wipe(request, game_id, kind):
         done = "deleted" if kind == GameWipe.Kind.DELETE else "reset"
         messages.success(request, f"“{game}” will be {done} on {game.local(wipe.due_at):%Y-%m-%d %H:%M}. "
                                   "You can cancel that until then.")
+    return redirect("game.setup.edit", game.id)
+
+
+@setup_required
+@require_POST
+def game_wipe_now(request, game_id, kind):
+    """Do a planned reset or deletion without waiting (game/wipes.py). Admins only: it skips the
+    time in which others can call it off."""
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    game = get_object_or_404(Game, id=game_id)
+    try:
+        wipe_now(game, kind, request.user)
+    except CannotWipe as error:
+        messages.error(request, str(error))
+        return redirect("game.setup.edit", game.id)
+    if kind == GameWipe.Kind.DELETE:
+        messages.success(request, f"Deleted “{game}”.")
+        return redirect("game.setup.list")
+    messages.success(request, f"Reset “{game}”: nothing has happened in it yet.")
     return redirect("game.setup.edit", game.id)
 
 

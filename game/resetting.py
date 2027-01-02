@@ -3,7 +3,7 @@
 Devs try out simulated games; this puts one back at the start so they can try
 again. A live game can be reset the same way until it has run (`can_reset`),
 e.g. to clear test claims before the day; after that only `force` resets it:
-from a shell, or two days after an organiser asks for it (game/wipes.py). It keeps the setup (settings, teams and their players,
+from a shell, or some days after an organiser asks for it (game/wipes.py). It keeps the setup (settings, teams and their players,
 helpdesk, bounty drops, challenges) and wipes everything that happened:
 
 - every claim and helpdesk inbox item,

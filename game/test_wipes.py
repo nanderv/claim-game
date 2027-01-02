@@ -11,7 +11,7 @@ from game.management.commands.run_due_work import run_due_work
 from game.models import Claim, Game, GameAction, GameWipe, Team
 from game.resetting import RESET_EVENT, reset_game
 from game.test_resetting import ResetTestBase
-from game.wipes import WIPE_DELAY, CannotWipe, cancel_wipe, plan_wipe
+from game.wipes import CannotWipe, cancel_wipe, plan_wipe, wipe_now
 
 RESET, DELETE = GameWipe.Kind.RESET, GameWipe.Kind.DELETE
 
@@ -27,21 +27,41 @@ class WipeTestBase(ResetTestBase):
         self.game.ends_at = timezone.now() - timedelta(hours=1)
         self.game.save()
 
-    def pass_time(self, by=WIPE_DELAY):
-        GameWipe.objects.update(due_at=timezone.now() + WIPE_DELAY - by)
+    def pass_time(self, **time):
+        """Bring every planned wipe this much closer; without `time`, until it is due."""
+        for wipe in GameWipe.objects.all():
+            wipe.due_at = wipe.due_at - timedelta(**time) if time else timezone.now()
+            wipe.save()
 
     def exists(self, game=None):
         return Game.objects.filter(id=(game or self.game).id).exists()
 
 
 class WipeTests(WipeTestBase):
-    def test_waits_two_days(self):
-        before = timezone.now()
-        wipe = plan_wipe(self.game, DELETE, self.user)
-        self.assertGreaterEqual(wipe.due_at, before + timedelta(days=2))
-        self.pass_time(WIPE_DELAY - timedelta(minutes=1))
+    def test_a_deletion_waits_a_week(self):
+        plan_wipe(self.game, DELETE, self.user)
+        self.pass_time(days=6, hours=23)
         run_due_work()
         self.assertTrue(self.exists())
+        self.pass_time(hours=1)
+        run_due_work()
+        self.assertFalse(self.exists())
+
+    def test_a_reset_waits_two_days(self):
+        plan_wipe(self.game, RESET, self.user)
+        self.pass_time(days=1, hours=23)
+        run_due_work()
+        self.assertTrue(Claim.objects.filter(game=self.game).exists())
+        self.pass_time(hours=1)
+        run_due_work()
+        self.assertFalse(Claim.objects.filter(game=self.game).exists())
+
+    def test_right_away_only_does_what_is_planned(self):
+        with self.assertRaises(CannotWipe):
+            wipe_now(self.game, DELETE)
+        plan_wipe(self.game, RESET)
+        with self.assertRaises(CannotWipe):
+            wipe_now(self.game, DELETE)
         self.assertTrue(Claim.objects.filter(game=self.game).exists())
 
     def test_deletes_a_played_game(self):
@@ -158,6 +178,26 @@ class WipePageTests(WipeTestBase):
         self.assertEqual(GameWipe.objects.get().kind, RESET)
         self.assertTrue(Claim.objects.filter(game=self.game).exists())
         self.assertContains(self.client.get(reverse("game.setup.list")), "Resetting")
+
+    def test_admins_need_not_wait(self):
+        admin = User.objects.create_superuser("admin")
+        reset_now = reverse("game.setup.wipe_now", args=[self.game.id, "reset"])
+        delete_now = reverse("game.setup.wipe_now", args=[self.game.id, "delete"])
+        plan_wipe(self.game, RESET, self.dev)
+        self.assertNotContains(self.client.get(self.edit_url), reset_now)
+        self.assertEqual(self.client.post(reset_now).status_code, 403)
+
+        self.client.force_login(admin)
+        self.assertContains(self.client.get(self.edit_url), reset_now)
+        self.assertRedirects(self.client.post(reset_now), self.edit_url)
+        self.assertEqual(GameAction.objects.get(game=self.game).user, admin)
+
+        self.assertNotContains(self.client.get(self.edit_url), delete_now)
+        plan_wipe(self.game, DELETE, self.dev)
+        self.assertContains(self.client.get(self.edit_url), delete_now)
+        self.assertEqual(self.client.get(delete_now).status_code, 405)
+        self.assertRedirects(self.client.post(delete_now), reverse("game.setup.list"))
+        self.assertFalse(self.exists())
 
     def test_simulated_games_have_no_section(self):
         self.game.simulated = True
