@@ -8,7 +8,8 @@
  *   (MapView.setCard), and the map rings it. ✕ goes back to the default.
  * - Otherwise a team sees, in this order: a reward to pick on the map (tap a route point for
  *   it), or the nearest place to its position with its distance and its main button or why
- *   not ("here" in place of the distance when the team is within the claim distance). Tapping the name opens it.
+ *   not ("here" in place of the distance when the team is within the claim distance), and the properties
+ *   the game shows of a route point. Tapping the name opens it.
  *   A route point more than FAR_FACTOR times the claim distance away is not nearby: then it says so.
  * - The helpdesk has no position: it gets a hint to tap a place, then that place's helpdesk
  *   actions (claim or unclaim for a team, award a bounty or challenge).
@@ -139,6 +140,10 @@ class SituationCard {
         meters.className = "opacity-60 tabular-nums shrink-0 ml-auto";
         top.append(name, meters);
 
+        // What the map or game shows of a route point, also without tapping it.
+        const properties = kind === "route_point" ? this.map.propertyTexts(data) : [];
+        const about = properties.length ? note(properties.join(" · ")) : null;
+
         let detail;
         if (kind === "bounty") {
             detail = this.layer.bountyPhotoActions(id) ?? note(placeNote(kind, data));
@@ -149,7 +154,7 @@ class SituationCard {
         } else {
             detail = this.layer.playerActionsFor(id, true);
         }
-        this.element.replaceChildren(...[top, detail].filter(Boolean));
+        this.element.replaceChildren(...[top, about, detail].filter(Boolean));
     }
 
     /** Your team's position, or null (no team, or not known yet). */
