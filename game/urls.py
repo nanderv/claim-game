@@ -50,6 +50,7 @@ urlpatterns = [
     path("setup/<int:game_id>/copy", setup_views.game_copy, name="game.setup.copy"),
     path("setup/<int:game_id>/reset", setup_views.game_reset, name="game.setup.reset"),
     path("setup/<int:game_id>/wipe/cancel", setup_views.game_cancel_wipe, name="game.setup.cancel_wipe"),
+    path("setup/<int:game_id>/wipe/<slug:kind>/now", setup_views.game_wipe_now, name="game.setup.wipe_now"),
     path("setup/<int:game_id>/wipe/<slug:kind>", setup_views.game_wipe, name="game.setup.wipe"),
     path("setup/<int:game_id>/vocabulary", setup_views.game_vocabulary, name="game.setup.vocabulary"),
     path("setup/<int:game_id>/map-settings", setup_views.game_map_settings, name="game.setup.map_settings"),
