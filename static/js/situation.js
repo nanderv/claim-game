@@ -9,6 +9,7 @@
  * - Otherwise a team sees, in this order: a reward to pick on the map (tap a route point for
  *   it), or the nearest place to its position with its distance and its main button or why
  *   not ("here" in place of the distance when the team is within the claim distance). Tapping the name opens it.
+ *   A route point more than FAR_FACTOR times the claim distance away is not nearby: then it says so.
  * - The helpdesk has no position: it gets a hint to tap a place, then that place's helpdesk
  *   actions (claim or unclaim for a team, award a bounty or challenge).
  *
@@ -17,12 +18,22 @@
  */
 "use strict";
 
+// A route point further from the team than this many times its radius (the claim distance) is not nearby.
+const FAR_FACTOR = 10;
+// The default line goes to another place only when that is this much closer (a share of the distance
+// to the place it shows), so it does not flip back and forth for a team on the move between two.
+const SWITCH_SHARE = 0.75;
+// Padding, the place's line and a button: the card keeps this height for a team when there is no button,
+// so it does not jump up and down while places come and go.
+const TEAM_CARD_MIN_HEIGHT = "4.75rem";
+
 class SituationCard {
     constructor(map) {
         this.map = map;
         this.layer = null;
         this.selected = null; // {kind, id} the card shows, or null for the default
         this.content = null;
+        this.nearby = null; // {kind, id} the default line showed last
         this.hint = null; // shown in place of the default line, e.g. while the timeline looks back
         this.element = document.createElement("div");
         this.element.className = "card bg-base-100 shadow-lg p-3 text-sm w-[26rem] max-w-[calc(100vw-1.25rem)]"
@@ -67,6 +78,7 @@ class SituationCard {
             this.selected = null; // e.g. a bounty someone just won
         }
         this.map.setSelected(this.selected); // ringed on the map while the card shows it
+        this.element.style.minHeight = this.position() ? TEAM_CARD_MIN_HEIGHT : "";
         if (this.selected) this.renderSelected();
         else this.renderDefault();
     }
@@ -109,13 +121,13 @@ class SituationCard {
             this.element.replaceChildren(line);
             return;
         }
-        const [nearest] = this.nearest(1);
+        const nearest = this.nearbyPlace();
         if (!nearest) {
             this.element.replaceChildren(note("Nothing nearby."));
             return;
         }
         const {kind, id, data, distance} = nearest;
-        const here = this.position() && kind === "route_point" && distance <= Math.max(this.layer.claimRules.max_distance_m, 50);
+        const here = this.position() && this.isHere(nearest);
         const top = document.createElement("div");
         top.className = "flex items-center gap-2";
         const name = textElement("button", `${{bounty: "★ ", challenge: "⚑ "}[kind] ?? ""}${data.name}`);
@@ -155,8 +167,42 @@ class SituationCard {
         return meters;
     }
 
-    /** The places closest to your team, or to the middle of the map without a position. */
-    nearest(count) {
+    /** A route point's radius in metres: how close counts as being at it. */
+    routePointRadius() {
+        return Math.max(this.layer.claimRules.max_distance_m, 50);
+    }
+
+    isHere({kind, distance}) {
+        return kind === "route_point" && distance <= this.routePointRadius();
+    }
+
+    isFar({kind, distance}) {
+        return kind === "route_point" && distance > FAR_FACTOR * this.routePointRadius();
+    }
+
+    /**
+     * The place the default line is about, or null when nothing is nearby. Your team's stays the same
+     * until another is clearly closer or the team arrives at one. Without a position it is simply the
+     * place closest to the middle of the map, as far as it may be.
+     */
+    nearbyPlace() {
+        const places = this.nearest();
+        let place = places[0] ?? null;
+        if (!this.position()) {
+            this.nearby = null;
+            return place;
+        }
+        const last = this.nearby && places.find(({kind, id}) => kind === this.nearby.kind && id === this.nearby.id);
+        if (last && !this.isFar(last) && place.distance > last.distance * SWITCH_SHARE && (this.isHere(last) || !this.isHere(place))) {
+            place = last;
+        }
+        if (place && this.isFar(place)) place = null;
+        this.nearby = place && {kind: place.kind, id: place.id};
+        return place;
+    }
+
+    /** All places, closest first to your team, or to the middle of the map without a position. */
+    nearest() {
         let from = this.position();
         if (!from) {
             const center = this.map.leaflet.getCenter();
@@ -168,7 +214,7 @@ class SituationCard {
                 items.push({kind, id, data, distance: distanceMeters(from, data)});
             }
         }
-        return items.sort((a, b) => a.distance - b.distance).slice(0, count);
+        return items.sort((a, b) => a.distance - b.distance);
     }
 }
 
