@@ -11,10 +11,11 @@ tracking and in which the player has a team it:
    seen only by the player's team and the helpdesk,
 4. averages the team's members and sends a `team.position` event when the
    team moved more than TEAM_MOVE_M or came near another marker, at most
-   every TEAM_EVENT_INTERVAL.
+   every TEAM_EVENT_INTERVAL. A team that stands still gets one now and then
+   too, so the map keeps showing it as live.
 """
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from django.db import transaction
@@ -55,6 +56,10 @@ TEAM_EVENT_INTERVAL = timedelta(seconds=15)
 # A team moves on the map when its position changed by more than this, or by
 # more than twice its accuracy, whichever is larger: smaller changes are noise.
 TEAM_MOVE_M = 30
+# The map shows a team as live until its last position event runs out (see
+# `_live_ends`). A team that stands still but is still heard from gets a new
+# one this long before that.
+LIVE_REFRESH = timedelta(minutes=1)
 
 
 @dataclass(frozen=True)
@@ -78,6 +83,8 @@ def record_fix(user, latitude: float, longitude: float, accuracy_m: float | None
 
     `live_until` is set while the player shares a live location: until then
     the source sends updates when they move, so silence means standing still.
+    A source that also reports while standing still gives a `live_until` only
+    shortly ahead (live_location/owntracks.py).
 
     Returns one result per tracking game the player has a team in; an empty
     list means no game of theirs is tracking.
@@ -95,6 +102,11 @@ def record_fix(user, latitude: float, longitude: float, accuracy_m: float | None
 def is_live(live_until: datetime | None, last_update: datetime, now: datetime) -> bool:
     """Whether a live location is still being shared and recently heard from."""
     return live_until is not None and live_until > now and now - last_update <= LIVE_QUIET_LIMIT
+
+
+def _live_ends(live_until: datetime, last_update: datetime) -> datetime:
+    """When a live location stops counting as live if nothing new comes in (see `is_live`)."""
+    return min(live_until, last_update + LIVE_QUIET_LIMIT)
 
 
 def _record_for_team(team: Team, user, fix: Fix, source: str, now: datetime, live_until: datetime | None) -> str:
@@ -121,6 +133,13 @@ def _record_for_team(team: Team, user, fix: Fix, source: str, now: datetime, liv
                 # Counted in the database: two phones of one player whose fixes
                 # are both dropped at once would otherwise count one.
                 MemberLocation.objects.filter(id=member.id).update(rejected_count=F("rejected_count") + 1)
+            if previous and live_until is None and fix.at >= member.at and is_live(member.live_until, member.at, now):
+                # The location is no good, but that the player stopped sharing is true.
+                member.live_until = None
+                member.event_sent_at = now
+                member.save(update_fields=["live_until", "event_sent_at"])
+                _send_member_event(member, user)
+                _update_team(team, user, markers, now)
             return reason
 
         if member is None:
@@ -147,14 +166,18 @@ def _record_for_team(team: Team, user, fix: Fix, source: str, now: datetime, liv
         live_changed = was_live != is_live(live_until, fix.at, now)
         if live_changed or member.event_sent_at is None or now - member.event_sent_at >= MEMBER_EVENT_INTERVAL:
             member.event_sent_at = now
-            GameAction.objects.create(
-                game=game, user=user, event_type="member.position", visible_to_team=team,
-                event_content=member_content(member, user),
-            )
+            _send_member_event(member, user)
         member.save()
 
         _update_team(team, user, markers, now)
     return ""
+
+
+def _send_member_event(member: MemberLocation, user):
+    GameAction.objects.create(
+        game=member.game, user=user, event_type="member.position", visible_to_team=member.team,
+        event_content=member_content(member, user),
+    )
 
 
 def member_content(member: MemberLocation, user) -> dict:
@@ -208,7 +231,11 @@ def _update_team(team: Team, user, markers: list[Marker], now: datetime):
         moved = distance_m(last.latitude, last.longitude, position.latitude, position.longitude)
         threshold = max(TEAM_MOVE_M, 2 * position.accuracy_m)
         if moved <= threshold and not marker_changed and not live_changed:
-            return
+            if not _needs_refresh(last, live_until, position.at, now):
+                return
+            # Only to stay live: the team stays where it is, without the noise.
+            position = replace(position, latitude=last.latitude, longitude=last.longitude)
+            marker, distance = nearest_marker(position.latitude, position.longitude, markers)
 
     TeamPosition.objects.create(
         game=game, team=team, user=user, source=TeamPosition.Source.LIVE,
@@ -233,6 +260,14 @@ def _update_team(team: Team, user, markers: list[Marker], now: datetime):
             "source": TeamPosition.Source.LIVE,
         },
     )
+
+
+def _needs_refresh(last: TeamPosition, live_until: datetime | None, at: datetime, now: datetime) -> bool:
+    """Whether the map would soon stop showing a team as live that we still hear from."""
+    if live_until is None or last.live_until is None:
+        return False
+    ends = _live_ends(last.live_until, last.created_at)
+    return ends - now <= LIVE_REFRESH and _live_ends(live_until, at) > ends
 
 
 def _smoothed_fix(member: MemberLocation, live: bool) -> Fix:

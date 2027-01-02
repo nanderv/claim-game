@@ -1,7 +1,11 @@
+import shutil
+import subprocess
 from datetime import timedelta
+from unittest import skipUnless
 
+from django.conf import settings
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from bounties.testing import make_bounty
@@ -227,6 +231,41 @@ class LiveSharingTests(LiveTestBase):
         self.assertEqual((members[-1], teams[-1]), (None, None))
         self.assertEqual((len(members), len(teams)), (2, 2))
         self.assertIsNone(TeamPosition.objects.order_by("-id").first().live_until)
+
+    def test_stopping_counts_even_when_its_location_is_dropped(self):
+        self.fix(self.alice, live_minutes=60)
+        # The last update can carry a location we do not believe; the player stopped sharing all the same.
+        self.assertEqual(self.fix(self.alice, lat=LAT + 0.1, seconds=5, accuracy=2000), [])
+        member = MemberLocation.objects.get()
+        self.assertEqual((member.live_until, member.latitude, member.rejected_count), (None, LAT, 1))
+        self.assertIsNone(self.events("member.position")[-1].event_content["live_until"])
+        self.assertIsNone(self.events("team.position")[-1].event_content["live_until"])
+
+    def test_an_old_dropped_location_does_not_stop_sharing(self):
+        self.fix(self.alice, seconds=60, live_minutes=60)
+        self.assertEqual(self.fix(self.alice, seconds=30), [])  # arrives late
+        self.assertIsNotNone(MemberLocation.objects.get().live_until)
+
+    def test_a_team_standing_still_stays_live_while_its_phones_report(self):
+        for seconds in range(0, 601, 15):
+            at = self.t0 + timedelta(seconds=seconds)
+            # A few metres of noise, which must not show on the map.
+            record_fix(self.alice, LAT + 0.00002 * (seconds % 2), LON, 10, at, "owntracks", now=at,
+                       live_until=at + timedelta(minutes=2))
+            position = TeamPosition.objects.order_by("-id").first()
+            self.assertGreater(position.live_until, at + timedelta(seconds=30))
+        places = {(p.latitude, p.longitude) for p in TeamPosition.objects.all()}
+        self.assertEqual(len(places), 1)
+        # Kept live without an event for every fix.
+        self.assertLess(len(self.events("team.position")), 15)
+
+
+@skipUnless(shutil.which("node"), "runs the page's own JavaScript, which needs Node")
+class LiveStatusTests(SimpleTestCase):
+    def test_who_shows_as_live(self):
+        done = subprocess.run(["node", str(settings.BASE_DIR / "static/js/tests/live.js")],
+                              capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
 
 
 class GameStateLiveTests(LiveTestBase):
