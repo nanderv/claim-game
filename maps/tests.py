@@ -545,6 +545,21 @@ class MapSettingsTests(TestCase):
         self.assertFalse(self.map.show_small_zones)
         self.assertTrue(self.map.show_route_point_zones)
 
+    def test_editor_can_pick_the_properties_to_show(self):
+        zone = Zone.objects.create(map=self.map, name="Z", big_zone="Big", geometry={}, properties={})
+        RoutePoint.objects.create(map=self.map, name="A", zone=zone, latitude=53, longitude=4.8, lines=[],
+                                  neighbours=[], properties={"museum": True, "Bus lines": ["15"]})
+        Map.objects.filter(id=self.map.id).update(shown_properties=["gone"])
+        self.client.force_login(self.editor)
+        url = reverse("map.edit", args=[self.map.id])
+        self.assertEqual(self.client.get(url).context["form"].fields["shown_properties"].choices,
+                         [("Bus lines", "Bus lines"), ("museum", "museum"), ("gone", "gone (not on the map)")])
+        data = {"name": "Texel", "timezone": "Europe/Amsterdam", "theme": "jetlag"}
+        self.assertEqual(self.client.post(url, {**data, "shown_properties": ["bogus"]}).status_code, 200)
+        self.client.post(url, {**data, "shown_properties": ["Bus lines", "gone"]})
+        shown = self.client.get(reverse("map.data", args=[self.map.id])).json()["map"]["shown_properties"]
+        self.assertEqual(shown, ["Bus lines", "gone"])
+
     def test_unknown_timezone_is_refused(self):
         self.client.force_login(self.editor)
         response = self.client.post(reverse("map.edit", args=[self.map.id]), {"name": "X", "timezone": "Mars/Base"})
@@ -562,12 +577,13 @@ class MapSettingsTests(TestCase):
     def test_copies_keep_the_settings(self):
         from maps.copying import copy_map
         Map.objects.filter(id=self.map.id).update(show_lines=False, show_neighbours=True, route_point_labels=True,
-                                                show_small_zones=False, show_route_point_zones=True, show_zones=False)
+                                                show_small_zones=False, show_route_point_zones=True, show_zones=False,
+                                                shown_properties=["museum"])
         self.map.refresh_from_db()
         copied = copy_map(self.map, name="Texel 2")
         self.assertEqual(copied.display_settings(), {
             "show_zones": False, "show_lines": False, "show_neighbours": True, "show_small_zones": False,
-            "show_route_point_zones": True, "route_point_labels": True,
+            "show_route_point_zones": True, "route_point_labels": True, "shown_properties": ["museum"],
         })
 
 

@@ -465,7 +465,7 @@ class Game(models.Model):
     scores_hidden = models.BooleanField(default=False, editable=False)
     vocabulary = models.JSONField(default=dict, blank=True)
     # How the map is drawn in this game, where it differs from the map's own settings:
-    # switch name -> on or off (game/map_settings.py). Switches left out follow the map.
+    # switch name -> on or off, and "shown_properties" -> names (game/map_settings.py). What is left out follows the map.
     map_settings = models.JSONField(default=dict, blank=True)
 
     def __str__(self):
@@ -500,8 +500,8 @@ class Game(models.Model):
         """Every vocabulary key mapped to this game's word for it (the default when not set)."""
         return resolve_terms(self.vocabulary)
 
-    def map_display_settings(self) -> dict[str, bool]:
-        """Every map display switch as this game draws its map: its own overrides, else the map's."""
+    def map_display_settings(self) -> dict[str, bool | list[str]]:
+        """Every map display setting as this game draws its map: its own overrides, else the map's."""
         return resolve_map_settings(self.map, self.map_settings)
 
     def term(self, key: str) -> str:

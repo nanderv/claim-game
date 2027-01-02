@@ -14,6 +14,7 @@ from django.urls import reverse
 from django.views.decorators.cache import cache_control
 from django.views.decorators.http import conditional_page, require_POST
 
+from game.forms import TagSelectMultiple
 from game.models import Game, opens_every_game
 from maps import editing, kml, searchlight
 from maps.copying import copy_map
@@ -30,6 +31,7 @@ from maps.models import (
     theme_context,
     timezone_names,
 )
+from maps.properties import property_choices
 from maps.versions import VersionError, delete_version, new_version
 
 # Create your views here.
@@ -227,8 +229,16 @@ class MapSettingsForm(forms.ModelForm):
     class Meta:
         model = Map
         # The display switches take their labels from the fields' verbose names.
-        fields = ["name", "timezone", "theme", *DISPLAY_SETTINGS]
+        fields = ["name", "timezone", "theme", *DISPLAY_SETTINGS, "shown_properties"]
         widgets = {"timezone": forms.Select(choices=[(name, name) for name in timezone_names()])}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        field = Map._meta.get_field("shown_properties")
+        self.fields["shown_properties"] = forms.MultipleChoiceField(
+            label="Show properties", required=False, help_text=field.help_text, widget=TagSelectMultiple,
+            choices=property_choices(self.instance.latest_version().id, self.instance.shown_properties),
+        )
 
 
 @login_required
