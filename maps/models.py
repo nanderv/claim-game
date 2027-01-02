@@ -92,6 +92,14 @@ class Map(models.Model):
                   "names of one or two characters (e.g. 14) fit; longer ones are left out.",
     )
 
+    # Names of route point properties, e.g. ["Bus lines"]. Not a switch, so not in DISPLAY_SETTINGS,
+    # but it goes along with them (display_settings) and a game can override it too.
+    shown_properties = models.JSONField(
+        "Show properties", default=list, blank=True,
+        help_text="Show these properties of a route point in its popup, for the route points that have them. "
+                  "This only changes what the popup shows: it does not keep the others secret.",
+    )
+
     theme = models.CharField(
         max_length=32, choices=THEMES, default=DEFAULT_THEME, db_default=DEFAULT_THEME,
         help_text="The look of this map's pages and of the games played on it. Players can still "
@@ -117,9 +125,9 @@ class Map(models.Model):
         """The newest version: new games start on it, and imports and new versions build on it."""
         return self.versions.order_by("-number").first()
 
-    def display_settings(self) -> dict[str, bool]:
-        """Each of DISPLAY_SETTINGS, as this map sets it."""
-        return {name: getattr(self, name) for name in DISPLAY_SETTINGS}
+    def display_settings(self) -> dict[str, bool | list[str]]:
+        """Each of DISPLAY_SETTINGS, as this map sets it, and the properties it shows."""
+        return {**{name: getattr(self, name) for name in DISPLAY_SETTINGS}, "shown_properties": self.shown_properties}
 
     def to_dict(self):
         return {'id': self.id, 'name': self.name, **self.display_settings()}

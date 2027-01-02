@@ -156,6 +156,7 @@ class MapView {
         this.zoneRawNames = new Map(data.zones.map((zone) => [zone.id, zone.name]));
         this.zoneBigNames = new Map(data.zones.filter((zone) => zone.big_zone).map((zone) => [zone.id, zone.big_zone]));
         this.showRoutePointZones = settings.show_route_point_zones ?? false;
+        this.shownProperties = settings.shown_properties ?? [];
         // Leaflet needs a view before shapes can be added.
         const positions = data.route_points.map((p) => [p.latitude, p.longitude]);
         if (positions.length > 0) {
@@ -583,6 +584,10 @@ class MapView {
         }
         if (this.showLines && lineNames) {
             popup.append(textElement("p", `Lines: ${lineNames}`));
+        }
+        for (const name of this.shownProperties) {
+            const text = propertyText(name, data.properties?.[name]);
+            if (text) popup.append(textElement("p", text));
         }
         const neighbours = this.showNeighbours ? this.neighbourIds(data) : [];
         if (neighbours.length > 0) {
@@ -1052,6 +1057,17 @@ function countdownText(seconds) {
     const hours = Math.floor(seconds / 3600);
     const minutes = Math.floor(seconds / 60) % 60;
     return `${hours ? `${hours}:${two(minutes)}` : minutes}:${two(seconds % 60)}`;
+}
+
+/**
+ * A route point's property as its popup shows it: "museum" when it is true, else "platforms: 4" or
+ * "Bus lines: 15, 7". Null when there is nothing to show: no value, false, or nested data.
+ */
+function propertyText(name, value) {
+    if (value === true) return name;
+    const shown = (Array.isArray(value) ? value : [value])
+        .filter((item) => (typeof item === "string" && item.trim() !== "") || typeof item === "number");
+    return shown.length ? `${name}: ${shown.join(", ")}` : null;
 }
 
 /** Whether a challenge's deadline passed; the server closes it within seconds (challenges/time_limits.py). */

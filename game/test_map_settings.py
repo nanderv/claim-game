@@ -4,12 +4,12 @@ from django.urls import reverse
 from game.copying import copy_game
 from game.test_setup import SetupTestCase
 from game.tests import GameTestBase
-from maps.models import DISPLAY_SETTINGS, Map
+from maps.models import DISPLAY_SETTINGS, Map, RoutePoint, Zone
 
 # A new map's own settings.
 MAP_DEFAULTS = {
     "show_zones": True, "show_lines": True, "show_neighbours": False, "show_small_zones": True,
-    "show_route_point_zones": False, "route_point_labels": False,
+    "show_route_point_zones": False, "route_point_labels": False, "shown_properties": [],
 }
 
 
@@ -89,6 +89,57 @@ class MapSettingsSetupTests(SetupTestCase):
         self.assertEqual(self.client.post(self.url(), {"show_zones": "off"}).status_code, 403)
         self.game.refresh_from_db()
         self.assertEqual(self.game.map_settings, {})
+
+
+class ShownPropertiesTests(SetupTestCase):
+    """Which route point properties popups show: the map's choice, or the game's own."""
+
+    def setUp(self):
+        super().setUp()
+        zone = Zone.objects.create(map=self.map, name="Z", big_zone="Big", geometry={}, properties={})
+        RoutePoint.objects.create(map=self.map, name="A", zone=zone, latitude=52, longitude=4, lines=[], neighbours=[],
+                                  properties={"museum": True, "Bus lines": ["15"]})
+        self.map.shown_properties = ["museum"]
+        self.map.save()
+        self.game.refresh_from_db()
+
+    def url(self):
+        return reverse("game.setup.map_settings", args=[self.game.id])
+
+    def shown(self):
+        self.game.refresh_from_db()
+        return self.game.map_display_settings()["shown_properties"]
+
+    def test_a_game_follows_the_map_until_it_picks_its_own(self):
+        self.assertEqual(self.shown(), ["museum"])
+        self.assertContains(self.client.get(self.url()), "As the map: museum")
+        self.client.post(self.url(), {"properties_from": "own", "shown_properties": ["Bus lines"]})
+        self.assertEqual(self.shown(), ["Bus lines"])
+        self.client.post(self.url(), {"properties_from": ""})
+        self.assertEqual(self.game.__class__.objects.get(id=self.game.id).map_settings, {})
+        self.assertEqual(self.shown(), ["museum"])
+
+    def test_a_game_can_show_none(self):
+        self.client.post(self.url(), {"properties_from": "own"})
+        self.assertEqual(self.shown(), [])
+
+    def test_a_property_the_map_lost_stays_picked(self):
+        self.game.map_settings = {"shown_properties": ["gone"]}
+        self.game.save()
+        form = self.client.get(self.url()).context["form"]
+        self.assertEqual(form.fields["shown_properties"].choices,
+                         [("Bus lines", "Bus lines"), ("museum", "museum"), ("gone", "gone (not on the map)")])
+        self.assertEqual(form["shown_properties"].value(), ["gone"])
+
+    def test_unknown_properties_are_refused(self):
+        response = self.client.post(self.url(), {"properties_from": "own", "shown_properties": ["bogus"]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.shown(), ["museum"])
+
+    def test_an_odd_stored_value_follows_the_map(self):
+        for value in ("museum", [1], None):
+            self.game.map_settings = {"shown_properties": value}
+            self.assertEqual(self.game.map_display_settings()["shown_properties"], ["museum"])
 
 
 class MapSettingsOnTheGamePageTests(GameTestBase):

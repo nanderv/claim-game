@@ -14,6 +14,7 @@ from game.map_settings import clean_map_settings
 from game.models import Game, Team, default_claim_costs
 from game.vocabulary import VOCABULARY, clean_vocabulary
 from maps.models import DISPLAY_SETTINGS, Map
+from maps.properties import property_choices
 
 # What <input type="datetime-local"> takes as its value.
 LOCAL_DATETIME = "%Y-%m-%dT%H:%M"
@@ -611,28 +612,50 @@ class VocabularyForm(forms.Form):
 class MapSettingsForm(forms.Form):
     """A game's overrides of how its map is drawn (game/map_settings.py), one
     choice per display switch: follow the map (which the choice says), on or off.
+    For the properties shown in popups: follow the map, or this game's own list.
     """
     MAP = ""
     ON = "on"
     OFF = "off"
+    OWN = "own"
+
+    class Media:
+        js = ("js/claim_mode_form.js",)
 
     def __init__(self, *args, game: Game, **kwargs):
         stored = clean_map_settings(game.map_settings)
         kwargs.setdefault("initial", {
-            name: (self.ON if stored[name] else self.OFF) if name in stored else self.MAP for name in DISPLAY_SETTINGS
+            **{name: (self.ON if stored[name] else self.OFF) if name in stored else self.MAP
+               for name in DISPLAY_SETTINGS},
+            "properties_from": self.OWN if "shown_properties" in stored else self.MAP,
+            "shown_properties": stored.get("shown_properties", game.map.shown_properties),
         })
         super().__init__(*args, **kwargs)
         self.game = game
-        for name, on in game.map.display_settings().items():
+        for name in DISPLAY_SETTINGS:
+            on = getattr(game.map, name)
             field = Map._meta.get_field(name)
             self.fields[name] = forms.ChoiceField(
                 label=field.verbose_name, required=False, help_text=field.help_text,
                 choices=[(self.MAP, f"As the map: {'on' if on else 'off'}"), (self.ON, "On"), (self.OFF, "Off")],
             )
+        field = Map._meta.get_field("shown_properties")
+        of_map = game.map.shown_properties
+        self.fields["properties_from"] = forms.ChoiceField(
+            label=field.verbose_name, required=False, help_text=field.help_text,
+            choices=[(self.MAP, f"As the map: {', '.join(of_map) or 'none'}"), (self.OWN, "Pick for this game")],
+        )
+        self.fields["shown_properties"] = forms.MultipleChoiceField(
+            label="Properties in this game", required=False, help_text="Pick none to show none.",
+            choices=property_choices(game.map_version_id, [*stored.get("shown_properties", []), *of_map]),
+            widget=TagSelectMultiple(attrs={"data-show-if": json.dumps({"properties_from": [self.OWN]})}),
+        )
 
     def save(self) -> Game:
         self.game.map_settings = {
-            name: value == self.ON for name, value in self.cleaned_data.items() if value in (self.ON, self.OFF)
+            name: self.cleaned_data[name] == self.ON for name in DISPLAY_SETTINGS if self.cleaned_data[name]
         }
+        if self.cleaned_data["properties_from"] == self.OWN:
+            self.game.map_settings["shown_properties"] = self.cleaned_data["shown_properties"]
         self.game.save(update_fields=["map_settings"])
         return self.game
