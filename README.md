@@ -10,7 +10,9 @@ players, while a helpdesk runs the game from behind the scenes.
 ## What's in a game
 
 - **Maps** of zones, lines, route points and landmarks (with a category),
-  imported from JSON files (`maps/importing.py`).
+  imported from JSON files (`maps/importing.py`). Route points also have
+  properties of the map maker's choice, edited on the map or as a sheet
+  (`maps/property_sheets.py`).
 - **Games** played on a map by **teams**, with a start and end time and a
   choice of rules: claim modes (first come, first served, progressive price,
   winner takes all), coins, burning claims and more.

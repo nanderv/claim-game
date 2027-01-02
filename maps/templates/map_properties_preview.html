@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Import properties · {{ map.name }}{% endblock %}
+{% block content %}
+<div class="p-4 max-w-5xl w-full mx-auto flex flex-col gap-4">
+    <div class="breadcrumbs text-sm">
+        <ul>
+            <li><a href="{% url 'map.list' %}">Maps</a></li>
+            <li><a href="{% url 'map.versions' map.id %}">{{ map.name }}</a></li>
+            <li><a href="{% url 'map.version_properties' map.id version.number %}">Properties of {{ version.label }}</a></li>
+            <li>Preview</li>
+        </ul>
+    </div>
+    <h1 class="text-2xl font-bold">What this sheet changes</h1>
+
+    {% for name, close in plan.new_names %}
+    <div role="alert" class="alert alert-warning">“{{ name }}” is a new property.{% if close %} The map already has “{{ close }}”: is it a typo?{% endif %}</div>
+    {% endfor %}
+    {% if plan.renamed %}
+    <div role="alert" class="alert alert-warning">
+        <div>In {{ plan.renamed|length }} row{{ plan.renamed|length|pluralize }} the name is not that of the route point with that ID. If you sorted the
+            sheet, check that every column moved along.
+            <ul class="list-disc pl-5">{% for row, sheet_name, map_name in plan.renamed|slice:":5" %}<li>Row {{ row }}: “{{ sheet_name }}”, on the map “{{ map_name }}”</li>{% endfor %}</ul></div>
+    </div>
+    {% endif %}
+    {% if plan.unknown %}
+    <div role="alert" class="alert alert-warning">{{ plan.unknown|length }} row{{ plan.unknown|length|pluralize }} skipped: no route point of this version has that ID (row {{ plan.unknown|slice:":10"|join:", " }}{% if plan.unknown|length > 10 %}, …{% endif %}).</div>
+    {% endif %}
+
+    {% if plan.changes %}
+    <p>Properties of {{ plan.route_points|length }} route point{{ plan.route_points|length|pluralize }}:
+        {% for action, count in counts %}{{ count }} {{ action }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+    <div class="card bg-base-100 shadow overflow-x-auto">
+        <table class="table table-sm">
+            <thead><tr><th></th><th>Route point</th><th>Zone</th><th>Property</th><th>Now</th><th>After</th></tr></thead>
+            <tbody>
+            {% for change in shown %}
+                <tr>
+                    <td><span class="badge badge-sm {% if change.action == 'removed' %}badge-error{% elif change.action == 'changed' %}badge-warning{% else %}badge-success{% endif %}">{{ change.action }}</span></td>
+                    <td>{{ change.route_point.name }}</td>
+                    <td>{{ change.route_point.zone.name }}</td>
+                    <td>{{ change.name }}</td>
+                    <td>{{ change.old|default_if_none:"–" }}</td>
+                    <td>{{ change.new|default_if_none:"–" }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% if more %}<p class="p-3 text-sm opacity-70">And {{ more }} more.</p>{% endif %}
+    </div>
+    <form method="post" class="flex justify-end gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="sheet" value="{{ sheet }}">
+        <input type="hidden" name="digest" value="{{ plan.digest }}">
+        <a href="{% url 'map.version_properties' map.id version.number %}" class="btn btn-ghost">Cancel</a>
+        <button type="submit" name="save" value="1" class="btn btn-primary">Save these changes</button>
+    </form>
+    {% else %}
+    <p>Nothing: the route points already have these properties.</p>
+    <div class="flex justify-end"><a href="{% url 'map.version_properties' map.id version.number %}" class="btn btn-primary">Back</a></div>
+    {% endif %}
+</div>
+{% endblock %}

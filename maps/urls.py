@@ -22,5 +22,8 @@ urlpatterns = [
     path("view/<slug:id>/versions/<int:number>/json", views.map_data, name="map.version_data"),
     path("view/<slug:id>/versions/<int:number>/editor", views.editor, name="map.version_editor"),
     path("view/<slug:id>/versions/<int:number>/editor/edit", views.editor_edit, name="map.version_editor_edit"),
+    path("view/<slug:id>/versions/<int:number>/properties", views.properties, name="map.version_properties"),
+    path("view/<slug:id>/versions/<int:number>/properties/sheet", views.properties_sheet,
+         name="map.version_properties_sheet"),
     path("view/<slug:id>/versions/<int:number>/delete", views.version_delete, name="map.version_delete"),
 ]
