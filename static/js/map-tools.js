@@ -9,8 +9,9 @@
  *   may see where it is). The helpdesk can give or take points and coins there.
  * - Challenges (in Missions, or the helpdesk's view): the dropped challenges with their reward,
  *   whether they have a location, and whether they are open or won (those that did not drop yet
- *   are secret; the helpdesk sees how many). Open ones on the map link to it; the helpdesk awards
- *   open ones here, also those without a location, and teams report the ones without one.
+ *   are secret; the helpdesk sees how many). Open ones on the map link to it, the others open
+ *   their description in a dialog. The helpdesk awards open ones here, also those without a
+ *   location, and teams report the ones without one.
  *
  * What is nearby the situation card shows (situation.js); MapTools tells it when the game
  * changed ("game:changed"), along with redrawing its own parts.
@@ -336,8 +337,7 @@ class MapTools {
         const onMap = this.map.challenges.has(challenge.id);
         const label = challengeLabel(challenge);
         const name = onMap ? this.placeLink("challenge", challenge.id, {...challenge, name: label})
-            : textElement("span", `⚑ ${label}`);
-        if (!onMap) name.className = "font-semibold";
+            : this.challengeDialogLink(challenge.id, label);
         name.classList.add("min-w-0", "break-words");
         if (ranOut(challenge)) name.classList.add("line-through");
         const where = textElement("span", challenge.has_location ? "📍 Location" : "No location");
@@ -383,6 +383,28 @@ class MapTools {
         const report = this.layer.challengeReportActions(challenge.id);
         if (report) item.append(report);
         return item;
+    }
+
+    /** The name of a challenge that is not on the map (no location, won or closed), as a link to its description. */
+    challengeDialogLink(id, label) {
+        const name = textElement("button", `⚑ ${label}`);
+        name.type = "button";
+        name.className = "link link-hover text-left font-semibold";
+        name.title = "Show the description";
+        name.addEventListener("click", () => this.showChallenge(id));
+        return name;
+    }
+
+    /** A challenge's description in a dialog: one that is not on the map has no card to show it on. */
+    showChallenge(id) {
+        const challenge = this.layer.challengeList.get(id);
+        if (!challenge) return;
+        const body = challengeDetails(challenge);
+        if (!challenge.description) body.unshift(note("This challenge has no description."));
+        const clock = challenge.status === "open" ? challengeClock(challenge) : null;
+        if (clock) body.push(clock);
+        body.push(note(this.challengeStatus(challenge)));
+        openDialog({title: challengeLabel(challenge), body, actions: [{label: "Close", primary: true}]});
     }
 
     listButton(label, kind, onClick) {

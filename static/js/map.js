@@ -1028,22 +1028,28 @@ function challengePopup(data, actions = null) {
     const popup = document.createElement("div");
     const kind = textElement("p", "Challenge");
     kind.className = "text-xs uppercase opacity-60";
-    popup.append(kind, textElement("h3", data.name));
+    popup.append(kind, textElement("h3", data.name), ...challengeDetails(data));
+    const clock = challengeClock(data);
+    if (clock) popup.append(clock);
+    if (actions) popup.append(actions);
+    return popup;
+}
+
+/** A challenge's description and reward, as lines: what its popup and its dialog (map-tools.js) both show. */
+function challengeDetails(data) {
+    const lines = [];
     if (data.description) {
         const description = textElement("p", data.description);
         description.style.whiteSpace = "pre-line";
-        popup.append(description);
+        lines.push(description);
     }
     const reward = rewardText(data);
     if (reward) {
         const line = textElement("p", `Reward: ${reward}`);
         line.className = "font-semibold";
-        popup.append(line);
+        lines.push(line);
     }
-    const clock = challengeClock(data);
-    if (clock) popup.append(clock);
-    if (actions) popup.append(actions);
-    return popup;
+    return lines;
 }
 
 /** "1 h 30 min", "20 min": a challenge's time limit, in minutes. */
