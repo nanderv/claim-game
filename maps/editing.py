@@ -5,8 +5,9 @@ and `apply` returns what changed, as the map data has it (`Model.to_dict`), so
 the editor can redraw just that. What can change:
 
 - landmarks: added, moved, renamed, described, given a category, deleted;
-- route points: added, moved, renamed, deleted, merged into another, and
-  which lines stop at them and which route points are their neighbours;
+- route points: added, moved, renamed, deleted, merged into another, given
+  properties, and which lines stop at them and which route points are their
+  neighbours;
 - lines: added, deleted, renamed, given a colour and width, redrawn as
   straight segments through route points in order (`trace_line`), or given a
   whole new shape drawn point by point (`_coords`), which relinks the
@@ -26,6 +27,7 @@ Edits go to one version of the map (maps.models.MapVersion), and only while no
 game plays on it: to change a version in use, make a new one (maps/versions.py)
 and edit that.
 """
+import json
 import math
 from dataclasses import dataclass, field
 
@@ -119,6 +121,24 @@ def _ids(edit, key) -> list[int]:
     if not isinstance(value, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in value):
         raise EditError(f"“{key}” should be a list of ids.")
     return list(dict.fromkeys(value))  # without repeats, in order
+
+
+def _properties(edit) -> dict:
+    """A route point's properties: any JSON object, as games decide what its names mean."""
+    value = edit.get("properties")
+    if not isinstance(value, dict):
+        raise EditError("The properties should be a JSON object, like {\"museum\": true}.")
+    if any(not name.strip() for name in value):
+        raise EditError("Every property needs a name.")
+    try:
+        # Postgres takes no NaN, half a surrogate pair or null character.
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
+        storable = "\\u0000" not in json.dumps(value).replace("\\\\", "")  # an escaped backslash is no escape
+    except ValueError:
+        storable = False
+    if not storable:
+        raise EditError("The properties hold a number or text that cannot be saved.")
+    return value
 
 
 def _get(model, mp, edit, key="id"):
@@ -222,6 +242,7 @@ def save_route_point(mp, edit, changes):
 
     "lines" and "neighbours" are lists of ids and replace what it had. Neighbour
     links go both ways, so the route points it gains or loses change too.
+    "properties" replaces all its properties.
     """
     if edit.get("id") is not None:
         route_point = _get(RoutePoint, mp, edit)
@@ -241,6 +262,8 @@ def save_route_point(mp, edit, changes):
         if len(lines) != len(wanted):
             raise EditError("Some of these lines are not on the map (any more). Reload the page.")
         route_point.lines = [_ref(lines[line_id]) for line_id in wanted]
+    if "properties" in edit:
+        route_point.properties = _properties(edit)
     created = route_point.pk is None
     route_point.save()
     if created:

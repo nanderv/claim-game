@@ -724,7 +724,7 @@ class MapEditor {
         }
         nbBox.append(list, editorButton(this.mode === "neighbours" ? "Done linking" : "Link neighbours on the map",
             () => this.setMode(this.mode === "neighbours" ? "select" : "neighbours")));
-        section.append(nbBox);
+        section.append(nbBox, this.propertiesForm(point));
 
         const actions = document.createElement("div");
         actions.className = "flex flex-wrap gap-1 border-t border-base-300 pt-2";
@@ -736,6 +736,45 @@ class MapEditor {
             if (yes) await this.edit({op: "route_point.delete", id: point.id});
         }, "btn-error btn-outline"));
         section.append(actions, this.positionNote(point));
+    }
+
+    /** A route point's properties as JSON text. What is wrong with it shows below, and the text stays to be fixed. */
+    propertiesForm(point) {
+        const form = document.createElement("form");
+        form.className = "flex flex-col gap-1";
+        const properties = textElement("textarea", JSON.stringify(point.properties || {}, null, 2));
+        properties.className = "textarea textarea-sm w-full font-mono";
+        properties.rows = 5;
+        properties.spellcheck = false;
+        properties.dataset.key = `rp-properties-${point.id}`;
+        properties.setAttribute("aria-label", "Properties (JSON)");
+        const note = textElement("p", "For example {\"museum\": true, \"platforms\": 4}. Goals and quests can count "
+            + "route points by their properties.");
+        note.className = "text-xs opacity-70";
+        const error = textElement("p", "");
+        error.className = "hidden text-sm text-error";
+        error.setAttribute("role", "alert");
+        const save = textElement("button", "Save properties");
+        save.type = "submit";
+        save.className = "btn btn-sm self-end";
+        form.append(legend("Properties (JSON)"), properties, note, error, save);
+        form.addEventListener("submit", (event) => {
+            event.preventDefault();
+            let value;
+            try {
+                value = JSON.parse(properties.value.trim() || "{}");
+            } catch (problem) {
+                fail(error, `This is not valid JSON: ${problem.message}`);
+                return;
+            }
+            if (value === null || typeof value !== "object" || Array.isArray(value)) {
+                fail(error, "The properties should be a JSON object, like {\"museum\": true}.");
+                return;
+            }
+            error.classList.add("hidden");
+            this.edit({op: "route_point.save", id: point.id, properties: value});
+        });
+        return form;
     }
 
     landmarkSection(section, landmark) {
