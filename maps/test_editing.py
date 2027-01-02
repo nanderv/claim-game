@@ -157,6 +157,25 @@ class RoutePointEditTests(EditingTestCase):
             self.apply(op="route_point.save", id=self.a.id, lines=[other.id])
         self.assertEqual(self.lines(self.a), ["Tram 1"])
 
+    def test_set_the_properties_of_a_route_point(self):
+        properties = {"museum": True, "platforms": 4, "Bus lines": ["15", "7"], "path": "C:\\u0000"}
+        result = self.apply(op="route_point.save", id=self.a.id, properties=properties)
+        self.assertEqual(result["route_points"][0]["properties"], properties)
+        self.apply(op="route_point.save", id=self.a.id, name="Ay")
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.properties, properties)  # an edit without them leaves them
+        self.apply(op="route_point.save", id=self.a.id, properties={"museum": False})
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.properties, {"museum": False})  # replaced, not added to
+        self.assertEqual(self.lines(self.a), ["Tram 1"])
+
+    def test_properties_that_cannot_be_saved_are_refused(self):
+        for value in (None, "museum", ["museum"], {" ": 1}, {"x": float("nan")}, {"x": ["\x00"]}, {"x": "\ud800"}):
+            with self.subTest(value=value), self.assertRaises(editing.EditError):
+                self.apply(op="route_point.save", id=self.a.id, properties=value)
+        self.a.refresh_from_db()
+        self.assertEqual(self.a.properties, {})
+
     def test_neighbours_go_both_ways(self):
         self.apply(op="route_point.save", id=self.a.id, neighbours=[self.c.id])
         self.assertEqual(self.neighbours(self.a), ["C"])
