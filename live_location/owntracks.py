@@ -12,7 +12,7 @@ import binascii
 import json
 import logging
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
 from django.http import HttpResponse, JsonResponse
@@ -21,17 +21,22 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from game.live import record_fix
-from game.tracking import LIVE_QUIET_LIMIT
 from live_location.models import OwnTracksDevice
 
 logger = logging.getLogger(__name__)
+
+# In "move" monitoring the app reports on a timer (moveModeLocatorInterval),
+# also while the phone stands still. So, unlike with Telegram, silence means
+# the phone lost its connection or the app stopped: after this long without a
+# new fix, which is several reports missed, the player no longer counts as live.
+LIVE_FOR = timedelta(minutes=2)
 
 
 def configuration(device: OwnTracksDevice, url: str) -> dict:
     """The settings the app imports: where to send locations, and how often.
 
-    "Move" monitoring reports about every 30 seconds while moving, which is
-    what a game needs; players can switch the app to quiet after the game.
+    "Move" monitoring reports every 15 seconds, moving or not, which is
+    what a game needs (see LIVE_FOR); players can switch the app to quiet after the game.
     """
     username = device.user.get_username()
     return {
@@ -107,7 +112,7 @@ def publish(request):
     # live for as long as a fix is recent.
     results = record_fix(
         device.user, latitude, longitude, accuracy, min(at, now), "owntracks", now=now,
-        live_until=min(at, now) + LIVE_QUIET_LIMIT,
+        live_until=min(at, now) + LIVE_FOR,
     )
     for result in results:
         if not result.accepted:

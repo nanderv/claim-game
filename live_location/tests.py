@@ -113,8 +113,9 @@ class OwnTracksPublishTests(TestCase):
         self.assertEqual((response.status_code, response.json()), (200, []))
         member = MemberLocation.objects.get()
         self.assertEqual((member.user, member.source, member.accuracy_m), (self.alice, "owntracks", 12))
-        # Counts as sharing live for a while after each location.
-        self.assertGreater(member.live_until, timezone.now() + timedelta(minutes=10))
+        # Counts as sharing live until a few reports in a row are missing.
+        self.assertGreater(member.live_until, timezone.now() + timedelta(minutes=1))
+        self.assertLess(member.live_until, timezone.now() + timedelta(minutes=3))
         self.device.refresh_from_db()
         self.assertIsNotNone(self.device.last_fix_at)
 

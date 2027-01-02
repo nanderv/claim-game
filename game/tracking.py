@@ -25,6 +25,8 @@ STALE_AFTER = timedelta(minutes=5)      # older than this: no current position
 # A player who is still sharing their live location but sent nothing new has
 # most likely not moved (phones report when they move). Up to this long their
 # last fix counts as current; after it, the phone may have lost its connection.
+# OwnTracks reports while standing still too, and gets less time
+# (LIVE_FOR in live_location/owntracks.py).
 LIVE_QUIET_LIMIT = timedelta(minutes=15)
 DEFAULT_ACCURACY_M = 50                 # for fixes without a reported accuracy
 

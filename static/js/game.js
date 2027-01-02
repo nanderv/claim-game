@@ -38,7 +38,7 @@
  * players' phones (the Telegram bot). The team marker is the average of its
  * members, and members' own dots are shown to their team
  * and the helpdesk. While a player shares their live location, silence means
- * they stand still, so they show as "live" (see liveStatus). Positions of
+ * they stand still, so they show as "live" (see liveStatus), until the game stops tracking. Positions of
  * players who stopped sharing fade after STALE_SECONDS, but stay on the map;
  * members' own dots go away after MEMBER_HIDE_SECONDS. Which positions a viewer gets is decided by the server.
  *
@@ -1285,7 +1285,7 @@ class GameLayer {
             const team = this.teams.get(position.team);
             if (team) {
                 const live = position.source === "live";
-                const status = liveStatus(position, this.now());
+                const status = this.liveStatus(position);
                 let label = team.name;
                 const near = this.nearText(position);
                 if (near) label += ` · ${near}`;
@@ -1317,7 +1317,7 @@ class GameLayer {
         for (const member of shown) {
             const team = this.teams.get(member.team);
             if (team && ageSeconds(member.at) <= MEMBER_HIDE_SECONDS) {
-                const status = liveStatus(member);
+                const status = this.liveStatus(member);
                 const accuracy = member.accuracy ? ` · ±${Math.round(member.accuracy)} m` : "";
                 dots.push({
                     color: team.color, latitude: member.latitude, longitude: member.longitude,
@@ -1803,7 +1803,7 @@ class GameLayer {
         const members = [...this.members.values()].filter((m) => m.team === team.id);
         if (members.length === 0) return null;
         const line = textElement("p", `${team.name}: `
-            + members.map((m) => `${m.name} ${liveStatus(m).text}`).join(", "));
+            + members.map((m) => `${m.name} ${this.liveStatus(m).text}`).join(", "));
         line.className = "mt-1";
         return line;
     }
@@ -1828,6 +1828,11 @@ class GameLayer {
         if (!this.startsAt || !this.endsAt) return false;
         const now = this.now();
         return this.startsAt - this.trackingMarginMs <= now && now < this.endsAt.getTime() + this.trackingMarginMs;
+    }
+
+    /** How current a member's or team's location is. Nobody is live once the game stopped taking in positions. */
+    liveStatus(position) {
+        return liveStatus(position, this.now(), this.isTracking());
     }
 
     /** Why players cannot play right now (as Game.closed_reason on the server); "" when they can. */
@@ -3948,13 +3953,13 @@ function durationText(minutes) {
 
 /**
  * How current a member's or team's location is ({at, live_until}):
- * - still sharing live: "live", or "live · not moved for 4 min" when the phone
+ * - still sharing live, in a game that is `tracking`: "live", or "live · not moved for 4 min" when the phone
  *   sent nothing new (it reports when it moves);
  * - otherwise "just now" or "last seen 7 min ago", stale after STALE_SECONDS.
  */
-function liveStatus({at, live_until: liveUntil}, now = gameNow()) {
+function liveStatus({at, live_until: liveUntil}, now, tracking) {
     const age = ageSeconds(at, now);
-    const sharing = liveUntil && new Date(liveUntil).getTime() > now && age <= LIVE_QUIET_SECONDS;
+    const sharing = tracking && liveUntil && new Date(liveUntil).getTime() > now && age <= LIVE_QUIET_SECONDS;
     if (sharing) {
         return {text: age < 90 ? "live" : `live · not moved for ${minutesText(age)}`, stale: false};
     }

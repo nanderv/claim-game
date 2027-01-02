@@ -249,6 +249,14 @@ class PastLayer extends GameLayer {
         super.apply(event.event_type.startsWith("challenge.") ? structuredClone(event) : event);
     }
 
+    /**
+     * Positions only came in while the game was tracking. Its override at an earlier moment is not
+     * always known (only changes to it are events), so it does not decide who was live.
+     */
+    isTracking() {
+        return true;
+    }
+
     applyPosition(content) {
         this.renderPlace(this.positions.get(content.team));
         this.positions.set(content.team, content);
