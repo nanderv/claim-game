@@ -727,6 +727,25 @@ class Game(models.Model):
         return capacity is not None and claim_count >= capacity
 
 
+class GameWipe(models.Model):
+    """A live game that is reset or deleted once `due_at` has passed (game/wipes.py). Until
+    then the game shows as such, and removing this row calls it off."""
+
+    class Kind(models.TextChoices):
+        # The labels are what the game shows as while it waits.
+        RESET = "reset", "Resetting"
+        DELETE = "delete", "Deleting"
+
+    game = models.OneToOneField(Game, on_delete=models.CASCADE, related_name="wipe")
+    kind = models.TextField(choices=Kind.choices)
+    due_at = models.DateTimeField(db_index=True)
+    # Who asked for it; empty once the user is deleted.
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    def __str__(self):
+        return f"{self.get_kind_display()} {self.game}"
+
+
 class Team(models.Model):
     game = models.ForeignKey(Game, on_delete=models.CASCADE)
     users = models.ManyToManyField(User, blank=True)

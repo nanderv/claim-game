@@ -58,13 +58,15 @@ from maps.models import RoutePoint, theme_context
 
 def home(request):
     """Landing page at `/`: what the game is and where to go next."""
-    games = Game.objects.visible_to(request.user).select_related("map").in_play_order()
+    games = Game.objects.visible_to(request.user).select_related("map", "wipe").in_play_order()
     return render(request, "home.html", {"games": games})
 
 
 @login_required
 def games_list(request):
-    return render(request, "game_list.html", {"games": Game.objects.visible_to(request.user).select_related("map").in_play_order()})
+    return render(request, "game_list.html", {
+        "games": Game.objects.visible_to(request.user).select_related("map", "wipe").in_play_order(),
+    })
 
 
 def get_visible_game_or_404(user, game_id) -> Game:

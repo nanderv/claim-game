@@ -24,7 +24,7 @@
     {% for game in games %}
     <div class="card card-dash bg-base-100 min-w-0">
         <div class="card-body">
-            <h2 class="card-title flex-wrap"><span class="min-w-0 [overflow-wrap:anywhere]">{{ game.name }}</span>{% if game.simulated %} <div class="badge badge-secondary">Simulated</div>{% endif %}</h2>
+            <h2 class="card-title flex-wrap"><span class="min-w-0 [overflow-wrap:anywhere]">{{ game.name }}</span>{% if game.simulated %} <div class="badge badge-secondary">Simulated</div>{% endif %} {% include "game/wipe_badge.html" %}</h2>
             <p class="[overflow-wrap:anywhere]">{{ game.description }}</p>
             {% include "game/schedule.html" %}
             <div class="card-actions justify-end">

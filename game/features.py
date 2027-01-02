@@ -159,7 +159,7 @@ class GameFeature:
         `map_config`, `map_formula`): when the game's map changes, to those of the same name there."""
 
     def lock_for_reset(self, game) -> None:
-        """Lock the rows that requests lock before their team (see resetting._lock_play)."""
+        """Lock the rows that requests lock before their team (see resetting.lock_play)."""
 
     def reset(self, game) -> None:
         """Wipe what happened with it in `game`, keeping its setup (see game/resetting.py)."""

@@ -6,7 +6,7 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
-from game import clock
+from game import clock, wipes
 from game.features import features
 
 logger = logging.getLogger(__name__)
@@ -24,11 +24,15 @@ def run_due_work() -> None:
         clock.run_due()
     except Exception:
         logger.exception("The due work of games with a clock of their own failed")
+    try:
+        wipes.run_due()
+    except Exception:
+        logger.exception("Resetting and deleting games failed")
 
 
 class Command(BaseCommand):
     help = ("Do what games have planned when its time comes: scheduled bounty drops and challenge "
-            "time limits (runs until stopped).")
+            "time limits, and resetting or deleting live games (runs until stopped).")
 
     def add_arguments(self, parser):
         parser.add_argument("--interval", type=float, default=5, help="Seconds between checks.")

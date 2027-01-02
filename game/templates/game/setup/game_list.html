@@ -19,6 +19,7 @@
                         <a href="{% url 'game.setup.edit' game.id %}" class="link link-hover font-semibold">{{ game.name }}</a>
                         {% if game.simulated %}<span class="badge badge-secondary badge-sm">Simulated</span>{% endif %}
                         {% if game.override == "active" %}<span class="badge badge-success badge-sm">Forced active</span>{% elif game.override == "inactive" %}<span class="badge badge-ghost badge-sm">Forced inactive</span>{% endif %}
+                        {% include "game/wipe_badge.html" %}
                     </td>
                     <td>{{ game.map.name }}</td>
                     <td>{% include "game/schedule.html" %}</td>

@@ -15,6 +15,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.timezone import now
@@ -35,11 +36,13 @@ from game.models import (
     CoinTransfer,
     Game,
     GameAction,
+    GameWipe,
     MemberLocation,
     Team,
     TeamPosition,
 )
 from game.resetting import can_reset, reset_game
+from game.wipes import WIPE_DELAY, CannotWipe, cancel_wipe, plan_wipe
 from maps.models import MapVersion
 
 PERMISSION = "game.change_game"
@@ -59,7 +62,7 @@ def setup_required(view):
 @setup_required
 def game_list(request):
     games = (
-        Game.objects.select_related("map")
+        Game.objects.select_related("map", "wipe")
         .annotate(team_count=Count("team", distinct=True))
         .in_play_order()
     )
@@ -126,6 +129,8 @@ def game_edit(request, game_id):
         "feature_forms": forms,
         "game": game,
         "can_reset": can_reset(game),
+        "wipe": GameWipe.objects.filter(game=game).select_related("user").first(),
+        "wipe_days": WIPE_DELAY.days,
         **map_version_context(game),
         "teams": game.team_set.order_by("name").prefetch_related("users"),
         # Sections the features it uses add, such as the bounty drops (game/features.py).
@@ -153,13 +158,41 @@ def game_copy(request, game_id):
 @setup_required
 @require_POST
 def game_reset(request, game_id):
-    force = request.GET.get("force", False)
     game = get_object_or_404(Game, id=game_id)
     if not can_reset(game):
         messages.error(request, f"“{game}” has already run, so it cannot be reset here.")
     else:
-        reset_game(game, request.user, force=force)
+        reset_game(game, request.user)
         messages.success(request, f"Reset “{game}”: nothing has happened in it yet.")
+    return redirect("game.setup.edit", game.id)
+
+
+@setup_required
+@require_POST
+def game_wipe(request, game_id, kind):
+    """Reset or delete a live game, also one that has run, after a delay (game/wipes.py)."""
+    if kind not in GameWipe.Kind.values:
+        raise Http404
+    game = get_object_or_404(Game.objects.select_related("map"), id=game_id)
+    try:
+        wipe = plan_wipe(game, kind, request.user)
+    except CannotWipe as error:
+        messages.error(request, str(error))
+    else:
+        done = "deleted" if kind == GameWipe.Kind.DELETE else "reset"
+        messages.success(request, f"“{game}” will be {done} on {game.local(wipe.due_at):%Y-%m-%d %H:%M}. "
+                                  "You can cancel that until then.")
+    return redirect("game.setup.edit", game.id)
+
+
+@setup_required
+@require_POST
+def game_cancel_wipe(request, game_id):
+    game = get_object_or_404(Game, id=game_id)
+    if cancel_wipe(game):
+        messages.success(request, f"Cancelled: “{game}” stays as it is.")
+    else:
+        messages.error(request, f"“{game}” was not being reset or deleted.")
     return redirect("game.setup.edit", game.id)
 
 
