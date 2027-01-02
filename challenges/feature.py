@@ -51,6 +51,8 @@ class ChallengesFeature(GameFeature):
             # The helpdesk approves, rejects or undoes a report at <challengeReportBaseUrl><report id>/approve
             # (or /reject, /undo).
             "challengeReportBaseUrl": base_url + "challenge-report/",
+            # The helpdesk marks a start from its inbox as fine at <challengeStartBaseUrl><attempt id>/approve.
+            "challengeStartBaseUrl": base_url + "challenge-start/",
         }
 
     def state(self, game, role):
@@ -60,6 +62,9 @@ class ChallengesFeature(GameFeature):
             reports = ChallengeReport.objects.filter(game=game)
         elif role.team is not None:
             reports = ChallengeReport.objects.filter(game=game, team=role.team)
+        to_check = ChallengeAttempt.objects.none()
+        if role.is_helpdesk and settings.one_team_at_a_time:
+            to_check = ChallengeAttempt.objects.filter(challenge__game=game, needs_check=True)
         return {
             # The open challenges in full (those with a location are on the map),
             # and every dropped challenge (open or won) in short, for the list.
@@ -83,6 +88,11 @@ class ChallengesFeature(GameFeature):
             # Whether teams start an attempt before trying a challenge, one team at a time
             # (challenges/attempts.py); the list's `attempt` says who is trying it.
             "challenge_one_at_a_time": settings.one_team_at_a_time,
+            # How near a team must be to start one without a warning (0: anywhere), and for the
+            # helpdesk's inbox the ones that were started further away.
+            "challenge_start_distance_m": settings.start_distance_m,
+            "challenge_start_flags": [a.check_dict() for a in to_check.select_related("challenge")
+                                      .order_by("started_at", "id")],
             "challenge_reports": [r.to_dict() for r in reports.filter(status=ChallengeReport.Status.OPEN)
                                   .select_related("challenge").order_by("created_at", "id")],
         }

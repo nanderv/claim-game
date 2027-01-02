@@ -122,7 +122,8 @@ def report_challenge(request, game_id, challenge_id, role):
 @require_POST
 def start_attempt(request, game_id, challenge_id, role):
     """A team starts trying an open challenge, with "one team at a time per challenge"
-    (challenges/attempts.py): other teams cannot try it meanwhile. Returns {"events": [...]}."""
+    (challenges/attempts.py): other teams cannot try it meanwhile. When the team's GPS is not near
+    the challenge the helpdesk gets it to check. Returns {"events": [...]}."""
     game, role = get_game_and_role(request, game_id, role)
     if role.team is None:
         return error_response("Only a team can start a challenge.", 403)
@@ -130,10 +131,27 @@ def start_attempt(request, game_id, challenge_id, role):
     if error:
         return error
     try:
-        event = attempts.start(game, int(challenge_id), role.team, request.user)
+        events = attempts.start(game, int(challenge_id), role.team, request.user)
     except attempts.AttemptError as error:
         return error_response(error.message, error.status)
-    return _events_response([event])
+    return _events_response(events)
+
+
+@login_required
+@require_POST
+def approve_start(request, game_id, attempt_id, role):
+    """The helpdesk marks a challenge a team started far away from it as fine: the attempt goes on.
+    Returns {"events": [...]}; {"unchanged": true} when it had already left the inbox."""
+    game, role = get_game_and_role(request, game_id, role)
+    if not role.is_helpdesk:
+        return error_response("Only the helpdesk can do this.", 403)
+    try:
+        events = attempts.approve_start(game, int(attempt_id), request.user)
+    except attempts.AttemptError as error:
+        return error_response(error.message, error.status)
+    if not events:
+        return JsonResponse({"unchanged": True, "events": []})
+    return _events_response(events)
 
 
 @login_required

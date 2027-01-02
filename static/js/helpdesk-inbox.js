@@ -41,6 +41,11 @@
  * what happens with what is left (write it off, leave the team short, or keep the
  * review open). Nothing happens until it applies them, all at once.
  *
+ * And the challenges teams started while their GPS did not show them there
+ * (GameLayer.challengeStartFlags, challenges/attempts.py): the team was warned and went ahead, as
+ * with a claim. Stop the attempt (with a reason), or once the team got the challenge remove the
+ * award; or Fine.
+ *
  * Only the helpdesk sees the inbox. The badge counts the open items, oldest first
  * after the shortfalls. Locate brings the map in front on phones.
  */
@@ -74,6 +79,7 @@ class HelpdeskInbox {
                 ...[...this.layer.bountyClaims.values()].map((claim) => ({at: claim.at, render: () => this.photoItem(claim)})),
                 ...[...this.layer.photoBookEntries.values()].map((entry) => ({at: entry.at, render: () => this.photoBookItem(entry)})),
                 ...[...this.layer.challengeReports.values()].map((report) => ({at: report.at, render: () => this.challengeReportItem(report)})),
+                ...[...this.layer.challengeStartFlags.values()].map((flag) => ({at: flag.at, render: () => this.challengeStartItem(flag)})),
             ].sort((a, b) => a.at.localeCompare(b.at)),
         ];
         setBadges("inbox", items.length);
@@ -290,6 +296,42 @@ class HelpdeskInbox {
             page,
         );
         item.append(buttons);
+        return item;
+    }
+
+    /** A team started a challenge while its GPS did not show it there. */
+    challengeStartItem(flag) {
+        const team = this.layer.teams.get(flag.team);
+        const item = document.createElement("li");
+        item.className = "py-2";
+        const title = document.createElement("div");
+        title.className = "flex items-center gap-1 flex-wrap";
+        title.append(team ? teamChip(team) : "A team", " started ", textElement("strong", challengeLabel(flag)));
+        const going = this.layer.challengeAttempt(flag.challenge)?.id === flag.id;
+        const detail = textElement("p", [
+            flag.distance_m === null ? "No GPS position for the team" : `GPS: ${distanceText(flag.distance_m)} away`,
+            minutesAgoText(flag.at),
+            ...(going ? [] : ["got the challenge since"]),
+        ].join(" · "));
+        detail.className = "opacity-70";
+
+        const buttons = document.createElement("div");
+        buttons.className = "flex gap-1 mt-1 flex-wrap";
+        buttons.append(this.reviewButton("challengeStartFlags", flag, {kind: "challenge", id: flag.challenge}));
+        if (this.layer.map.challenges.has(flag.challenge)) {
+            buttons.append(smallButton("Locate", () => {
+                const position = this.layer.positions.get(flag.team);
+                this.layer.map.showPlace("challenge", flag.challenge, position ? [position] : []);
+            }, "btn-outline"));
+        }
+        buttons.append(
+            going
+                ? this.actionButton("Stop attempt…", () => this.layer.stopAttempt(flag.challenge), "btn-error btn-outline")
+                : this.actionButton("Remove award…", () => this.layer.removeChallengeAward(flag.challenge),
+                    "btn-error btn-outline"),
+            this.actionButton("Fine", () => this.layer.approveChallengeStart(flag), "btn-ghost"),
+        );
+        item.append(title, detail, buttons);
         return item;
     }
 

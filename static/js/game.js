@@ -177,6 +177,10 @@ class GameLayer {
         // When hand-ins pay (Game.RewardApproval): "automatic", "pending" (coins at once) or "helpdesk".
         this.rewardApproval = "helpdesk";
         this.challengeOneAtATime = false; // teams start an attempt first, one team at a time (challenges/attempts.py)
+        this.challengeStartDistance = 0; // how near a team must be to start one without a warning, in m; 0: anywhere
+        // Helpdesk inbox: challenges started further away than that: attempt id -> {id, challenge, name, code,
+        // team, distance_m, at}.
+        this.challengeStartFlags = new Map();
         this.startingAttempt = new Set(); // challenge ids an attempt is being started or stopped for
         this.challengeMultiTeam = false; // several teams can do a challenge: their reports do not compete
         // Reports of challenges waiting for the helpdesk: report id -> {id, challenge, name, code, team, note,
@@ -337,6 +341,8 @@ class GameLayer {
         this.challengeTeamReports = state.challenge_team_reports ?? false;
         this.rewardApproval = state.reward_approval ?? "helpdesk";
         this.challengeOneAtATime = state.challenge_one_at_a_time ?? false;
+        this.challengeStartDistance = state.challenge_start_distance_m ?? 0;
+        this.challengeStartFlags = new Map((state.challenge_start_flags ?? []).map((f) => [f.id, f]));
         this.challengeMultiTeam = state.challenge_multi_team ?? false;
         this.challengeReports = new Map((state.challenge_reports ?? []).map((r) => [r.id, r]));
         this.trails = new Map();
@@ -671,6 +677,20 @@ class GameLayer {
             }
             this.renderChallenge(id);
             this.onChange?.();
+            // What the helpdesk can do about its start depends on whether it still goes on.
+            if (this.challengeStartFlags.size > 0) this.flagsChanged();
+            return;
+        }
+        if (event.event_type === "challenge.start_flag") {
+            // Reaches the team too; only the helpdesk keeps an inbox of them.
+            if (this.isHelpdesk) {
+                this.challengeStartFlags.set(content.id, content);
+                this.flagsChanged();
+            }
+            return;
+        }
+        if (event.event_type === "challenge.start_checked") {
+            if (this.challengeStartFlags.delete(content.attempt)) this.flagsChanged();
             return;
         }
         if (event.event_type === "challenge.report_resolved") {
@@ -2104,10 +2124,35 @@ class GameLayer {
     /** One team at a time: start trying a challenge, so other teams wait until the team is done. */
     async startAttempt(challengeId) {
         const name = this.challengeList.get(challengeId)?.name ?? "this challenge";
-        const yes = await askConfirm("While your team tries it, other teams cannot. Stop with “We failed” "
-            + "if it does not work out, so others can try.", {title: `Start ${name}?`, confirmLabel: "Start"});
+        const warning = this.startWarning(challengeId);
+        const yes = await askConfirm(`${warning ? `${warning} ` : ""}While your team tries it, other teams cannot. `
+            + "Stop with “We failed” if it does not work out, so others can try.",
+            warning ? {title: `Are you at ${name}?`, confirmLabel: "Yes, start it"}
+                : {title: `Start ${name}?`, confirmLabel: "Start"});
         if (!yes) return;
         await this.attemptCall(challengeId, "attempt");
+    }
+
+    /**
+     * What to warn your team of before it starts a challenge its GPS does not show it is at; null when
+     * it is near enough, or the challenge has no location. Starting anyway sends it to the helpdesk
+     * inbox (the server flags it, challenges/attempts.py).
+     */
+    startWarning(challengeId) {
+        const challenge = this.openChallenges.get(challengeId) ?? this.challengeList.get(challengeId);
+        if (!this.challengeStartDistance || challenge?.latitude == null || challenge.longitude == null) return null;
+        const distance = this.trailDistance(challenge);
+        if (distance !== null && distance <= this.challengeStartDistance) return null;
+        return `You're only allowed to start a challenge when you are there. ${gpsText(distance)} `
+            + "Are you sure you're there? If you start anyway, the helpdesk will check it.";
+    }
+
+    /** Helpdesk: mark a challenge a team started far away from it as fine; the attempt goes on. */
+    async approveChallengeStart(flag) {
+        const result = await this.post(`${this.config.challengeStartBaseUrl}${flag.id}/approve`, new URLSearchParams());
+        for (const event of result?.events ?? []) this.apply(event);
+        // Someone else handled it just before: it left the inbox all the same.
+        if (result?.unchanged && this.challengeStartFlags.delete(flag.id)) this.flagsChanged();
     }
 
     /** One team at a time: the team gives up on a challenge it was trying, so others can try it. */
@@ -3241,19 +3286,26 @@ class GameLayer {
      * Returns {allowed, distance}: the closest the trail came (null without a position).
      */
     claimCheck(routePointId) {
-        const rules = this.claimRules;
         const target = this.map.routePoints.get(routePointId)?.data;
+        const distance = target ? this.trailDistance(target) : null;
+        return {allowed: distance !== null && distance <= this.claimRules.max_distance_m, distance};
+    }
+
+    /**
+     * How close your team's trail of the last grace_seconds came to a place, in metres; null without
+     * a position. Same as closest_approach_m in game/claims.py.
+     */
+    trailDistance(target) {
         const points = this.trails.get(this.myTeam) ?? [];
         const current = this.positions.get(this.myTeam);
         // The trail is oldest first; keep the last point from before the window.
-        const start = points.findLastIndex((p) => ageSeconds(p.at) > rules.grace_seconds);
+        const start = points.findLastIndex((p) => ageSeconds(p.at) > this.claimRules.grace_seconds);
         const recent = points.slice(Math.max(start, 0));
         if (current) recent.push(current);
-        if (!target || recent.length === 0) return {allowed: false, distance: null};
-        const distance = recent.length === 1
+        if (recent.length === 0) return null;
+        return recent.length === 1
             ? distanceMeters(recent[0], target)
             : Math.min(...recent.slice(1).map((p, i) => segmentDistanceMeters(target, recent[i], p)));
-        return {allowed: distance <= rules.max_distance_m, distance};
     }
 
     /**
@@ -3264,11 +3316,8 @@ class GameLayer {
     async confirmLocation(routePointId, verb = "claim") {
         const check = this.claimCheck(routePointId);
         if (check.allowed) return true;
-        const where = check.distance === null
-            ? "Your GPS tracker doesn't show where your team is."
-            : `Your GPS tracker shows you are ${distanceText(check.distance)} away.`;
         return askConfirm(
-            `You're only allowed to ${verb} when you are at a particular ${term("route_point")}. ${where} `
+            `You're only allowed to ${verb} when you are at a particular ${term("route_point")}. ${gpsText(check.distance)} `
             + `Are you sure you're there? If you ${verb} anyway, the helpdesk will check it.`,
             {title: `Are you at this ${term("route_point")}?`, confirmLabel: `Yes, ${verb} it`},
         );
@@ -3912,6 +3961,12 @@ function liveStatus({at, live_until: liveUntil}, now = gameNow()) {
     if (!Number.isFinite(age)) return {text: "last seen a while ago", stale: true};
     if (age < 45) return {text: "just now", stale: false};
     return {text: `last seen ${minutesText(age)} ago`, stale: age > STALE_SECONDS};
+}
+
+/** What to tell a team about how far from a place its GPS was (`distance` in metres; null: no position). */
+function gpsText(distance) {
+    return distance === null ? "Your GPS tracker doesn't show where your team is."
+        : `Your GPS tracker shows you are ${distanceText(distance)} away.`;
 }
 
 /** Distance in metres between two {latitude, longitude}; fine at city scale. */

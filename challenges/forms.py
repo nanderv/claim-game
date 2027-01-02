@@ -12,12 +12,13 @@ class ChallengeSettingsForm(FeatureSettingsForm):
     class Meta:
         model = ChallengeSettings
         fields = ("enabled", "multi_team", "team_reports", "auto_approve_distance_m", "one_team_at_a_time",
-                  "retry_failed", "start_count", "refill_count", "max_open", "fail_boost_percent", "fail_boost_mode",
-                  "steal_fail_boost", "steal_fail_boost_mode", "replace_expired", "reshuffle_percent")
+                  "start_distance_m", "retry_failed", "start_count", "refill_count", "max_open", "fail_boost_percent",
+                  "fail_boost_mode", "steal_fail_boost", "steal_fail_boost_mode", "replace_expired", "reshuffle_percent")
         labels = {"enabled": "Use challenges", "multi_team": "Several teams per challenge",
                   "team_reports": "Teams report challenges done",
                   "auto_approve_distance_m": "Auto-approve distance (m)",
                   "one_team_at_a_time": "One team at a time per challenge",
+                  "start_distance_m": "Start distance (m)",
                   "retry_failed": "Teams may retry a challenge they failed",
                   "start_count": "Challenges at the start", "refill_count": "New challenges per completed one",
                   "max_open": "Most open challenges at once", "fail_boost_percent": "More coins per failure (%)",

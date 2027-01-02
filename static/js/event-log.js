@@ -103,6 +103,8 @@ class EventLog {
         if (event.event_type === "goal.track") return true;
         // The clocks of challenges follow the game, whose own event says it (challenges/time_limits.py).
         if (event.event_type === "challenge.clock") return true;
+        // The attempt ended or its award was removed, which has an event of its own.
+        if (event.event_type === "challenge.start_checked" && !event.event_content?.fine) return true;
         // The helpdesk gets the team's own quest.play too: that one says which quest it was.
         if (event.event_type === "quest.played" && this.layer.isHelpdesk) return true;
         // Photo book: the team and the helpdesk get the review itself, which says more.
@@ -357,6 +359,17 @@ class EventLog {
                 const who = mine ? "Your team" : this.layer.teams.get(content.attempt?.team)?.name ?? "A team";
                 return [`${who} started trying the challenge ${content.name ?? ""}`];
             }
+            case "challenge.start_flag": {
+                // Reaches the team itself and the helpdesk (challenges/attempts.py).
+                const where = content.distance_m == null ? "without a GPS position" : `${distanceText(content.distance_m)} away`;
+                return content.team === this.layer.myTeam && !this.layer.isHelpdesk
+                    ? [`The helpdesk will check your start of the challenge ${content.name ?? ""} (GPS: ${where})`]
+                    : [`⚠ ${team} started the challenge ${content.name ?? ""} ${where}: in the helpdesk inbox`];
+            }
+            case "challenge.start_checked":
+                return content.fine
+                    ? [`The helpdesk checked ${team}'s start of the challenge ${content.name ?? ""}: fine`]
+                    : [`${team}'s start of the challenge ${content.name ?? ""} no longer needs a check`];
             case "challenge.attempt_end": {
                 const who = content.team === this.layer.myTeam && !this.layer.isHelpdesk ? "Your team" : team;
                 const name = content.name ?? "";

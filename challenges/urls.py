@@ -15,6 +15,8 @@ urlpatterns = [
     path(f"{GAME_CALLS}challenge/<int:challenge_id>/attempt", views.start_attempt, name="challenges.start_attempt"),
     path(f"{GAME_CALLS}challenge/<int:challenge_id>/attempt/stop", views.stop_attempt,
          name="challenges.stop_attempt"),
+    path(f"{GAME_CALLS}challenge-start/<int:attempt_id>/approve", views.approve_start,
+         name="challenges.approve_start"),
     path(f"{GAME_CALLS}challenge-report/<int:report_id>/approve", views.approve_report,
          name="challenges.approve_report"),
     path(f"{GAME_CALLS}challenge-report/<int:report_id>/reject", views.reject_report,
