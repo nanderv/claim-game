@@ -88,6 +88,9 @@ class EventHistory {
             }
             return flagged;
         }
+        if (kind === "challengeStartFlags") {
+            return find((type, content) => type === "challenge.attempt" && content.attempt?.id === item.id);
+        }
         if (kind === "bountyClaims") return find((type, content) => type === "bounty.claim" && content.id === item.id);
         if (kind === "photoBookEntries") {
             return find((type, content) => (type === "photobook.entry" && content.id === item.id)
@@ -211,7 +214,7 @@ class PastLayer extends GameLayer {
             teams: state.teams.map((team) => ({...team, coins: 0, pending: 0})),
             claims: [], score_entries: [], positions: [], trails: [], members: [], recent_event_ids: [],
             reward_choices: [], claim_flags: [], pending_reviews: [], bounty_claims: [], photobook_entries: [],
-            challenge_reports: [], planned_moves: [], bounties: [], bounty_drops: [], challenges: [], challenge_list: [],
+            challenge_reports: [], challenge_start_flags: [], planned_moves: [], bounties: [], bounty_drops: [], challenges: [], challenge_list: [],
             goals_enabled: false, goals: [],
             // Whoever looks back is nobody in particular, but sees every team.
             my_team: null, is_helpdesk: false,
@@ -748,12 +751,15 @@ class Timeline {
         line(behind, {weight: 5});
         line([...behind.slice(-1), ...ahead], {weight: 3, dashArray: "4 8", opacity: 0.7});
         const {place} = this.review;
-        const point = place?.kind === "route_point" ? this.map.routePoints.get(place.id)?.data : null;
+        // Only a claim or a started challenge had to be this near.
+        const started = this.review.kind === "challengeStartFlags";
+        const radius = started ? this.layer.challengeStartDistance : this.layer.claimRules.max_distance_m;
+        const point = place?.kind === "route_point" || started ? this.map.placesOf(place.kind).get(place.id)?.data : null;
         if (point) {
             // Dark dashes on white: it often lies on the route point's own circle, which has any colour.
             for (const look of [{color: "#ffffff", weight: 4}, {color: "#111827", weight: 2, dashArray: "6 6"}]) {
                 L.circle([point.latitude, point.longitude], {
-                    pane: "highlights", radius: this.layer.claimRules.max_distance_m, fill: false, interactive: false, ...look,
+                    pane: "highlights", radius, fill: false, interactive: false, ...look,
                 }).addTo(this.reviewLayer);
             }
         }

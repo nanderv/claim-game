@@ -345,7 +345,8 @@ def award_events(challenge_id: int, game: Game, team: Team, user=None, *, option
         bank_change(action, team, paid, "challenge", allow_negative=True, pending=instant)
         settled = _settle_reports(challenge, team, user, others_too=not multi_team,
                                   keep=report_id if instant else None, automatic=automatic)
-        ended = attempts.end(challenge, ChallengeAttempt.End.DONE, user, team=team)
+        # Approved automatically, nobody looked at how it started: that stays in the inbox.
+        ended = attempts.end(challenge, ChallengeAttempt.End.DONE, user, team=team, keep_check=automatic)
         if not multi_team:
             ended += attempts.end(challenge, ChallengeAttempt.End.CLOSED, user, except_team=team)
         # An award paid as the report came in is not accepted yet: the board refills once the
@@ -419,7 +420,7 @@ def remove_award(challenge_id: int, game: Game, team: Team, user=None):
 def remove_award_events(challenge_id: int, game: Game, team: Team, user=None, reason: str = "",
                         report_id: int | None = None) -> list[GameAction]:
     """As `remove_award`, returning every event: the `challenge.uncomplete`, the undone report
-    (with `reason` for the team), then the other teams' reports it puts back (`_restore_reports`).
+    (with `reason` for the team), a start that no longer needs a check, then the other teams' reports it puts back (`_restore_reports`).
     With `report_id` it undoes that report's award: when the report is no longer waiting (someone
     else just handled it) nothing happens, and this returns []."""
     with transaction.atomic():
@@ -449,6 +450,7 @@ def remove_award_events(challenge_id: int, game: Game, team: Team, user=None, re
         events = [action]
         if instant is not None:
             events.append(resolve_report(instant, ChallengeReport.Status.UNDONE, user, reason.strip()[:500]))
+        events += attempts.drop_start_checks(challenge, team, user)
         return [*events, *_restore_reports(challenge, completion, user), *shortfalls.opened_by(action)]
 
 

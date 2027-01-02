@@ -27,7 +27,7 @@ def settings_data(map_, **overrides):
         "burn_cost_unclaimed": "full_claim", "burn_fee_unclaimed": "1",
         "burn_cost_claimed": "full_claim", "burn_fee_claimed": "1",
         "unclaim_enabled": "on",
-        "claim_max_distance_m": "50", "claim_grace_seconds": "300", "bounties-enabled": "on", "bounties-double_hits": "1", "bounties-photo_claims": "off", "challenges-enabled": "on", "challenges-auto_approve_distance_m": "50", "challenges-retry_failed": "on", "challenges-start_count": "6", "challenges-refill_count": "0", "challenges-max_open": "10", "challenges-fail_boost_percent": "50", "challenges-fail_boost_mode": "compound", "challenges-steal_fail_boost": "5", "challenges-steal_fail_boost_mode": "points", "coin_limit_mode": "no_bounties", "pending_spending": "warn", "reward_approval": "helpdesk",
+        "claim_max_distance_m": "50", "claim_grace_seconds": "300", "bounties-enabled": "on", "bounties-double_hits": "1", "bounties-photo_claims": "off", "challenges-enabled": "on", "challenges-auto_approve_distance_m": "50", "challenges-start_distance_m": "50", "challenges-retry_failed": "on", "challenges-start_count": "6", "challenges-refill_count": "0", "challenges-max_open": "10", "challenges-fail_boost_percent": "50", "challenges-fail_boost_mode": "compound", "challenges-steal_fail_boost": "5", "challenges-steal_fail_boost_mode": "points", "coin_limit_mode": "no_bounties", "pending_spending": "warn", "reward_approval": "helpdesk",
     }
     data.update(overrides)
     return {k: v for k, v in data.items() if v is not None}

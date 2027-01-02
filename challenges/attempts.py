@@ -27,18 +27,36 @@ An attempt records how near the team's GPS was to the challenge when it
 started: an auto-approve challenge counts the team as near when it was near
 then, or when it reports it (challenges/reports.py).
 
+A team should be at the challenge when it starts. As with claims (game/claims.py)
+GPS goes wrong now and then, so being further away than
+`ChallengeSettings.start_distance_m` never blocks a start: the game page warns
+the team, and if it goes ahead the start lands in the helpdesk inbox
+(`ChallengeAttempt.needs_check`). The helpdesk marks it fine (`approve_start`) or
+stops the attempt. It also leaves the inbox once the attempt ends, except when
+the team got the challenge without the helpdesk (its report was approved
+automatically): then the helpdesk can still remove the award. A challenge without
+a location is never checked, nor is an attempt that a report started: the
+report itself says how near the team was.
+
 Events (everyone):
 - `challenge.attempt`: a team started trying a challenge ({"attempt": `ChallengeAttempt.to_dict`, "name"});
 - `challenge.attempt_end`: the attempt ended ({"attempt", "challenge", "name", "team", "end", "reason"}).
+
+Events (the team and the helpdesk):
+- `challenge.start_flag`: the helpdesk has to check a start (`ChallengeAttempt.check_dict`);
+- `challenge.start_checked`: it left the inbox ({"attempt", "challenge", "name", "team", "fine": whether
+  the helpdesk marked it fine; else the attempt ended or its award was removed}).
 """
 from django.db import IntegrityError, transaction
 
 from challenges.models import Challenge, ChallengeAttempt, ChallengeReport, ChallengeSettings
-from game.claims import ClaimRules, closest_approach_m, trail_since
+from game.claims import SERVER_DISTANCE_SLACK_M, ClaimRules, closest_approach_m, trail_since
 from game.models import Game, GameAction, Team
 
 ATTEMPT_EVENT = "challenge.attempt"
 ATTEMPT_END_EVENT = "challenge.attempt_end"
+START_FLAG_EVENT = "challenge.start_flag"
+START_CHECKED_EVENT = "challenge.start_checked"
 
 
 class AttemptError(Exception):
@@ -97,8 +115,9 @@ def create(game: Game, challenge: Challenge, team: Team, user) -> tuple[Challeng
     )
 
 
-def start(game: Game, challenge_id, team: Team, user) -> GameAction:
-    """A team starts trying an open challenge. Returns the `challenge.attempt` event. Raises AttemptError."""
+def start(game: Game, challenge_id, team: Team, user) -> list[GameAction]:
+    """A team starts trying an open challenge. Returns the `challenge.attempt` event, and the
+    `challenge.start_flag` when its GPS was not near enough. Raises AttemptError."""
     settings = ChallengeSettings.of(game)
     if not (settings.enabled and settings.one_team_at_a_time):
         raise AttemptError("Teams do not start challenges in this game: just do it.", 400)
@@ -122,7 +141,57 @@ def start(game: Game, challenge_id, team: Team, user) -> GameAction:
             raise AttemptError(busy_message(attempt))
         if challenge.reports.filter(team=team, status=ChallengeReport.Status.OPEN).exists():
             raise AttemptError("Your team's report of this challenge is still waiting for the helpdesk.")
-        return create(game, challenge, team, user)[1]
+        attempt, started = create(game, challenge, team, user)
+        if not _started_far_away(settings, challenge, attempt):
+            return [started]
+        attempt.needs_check = True
+        attempt.save(update_fields=["needs_check"])
+        return [started, GameAction.objects.create(
+            game=game, user=user, event_type=START_FLAG_EVENT, visible_to_team=team,
+            event_content=attempt.check_dict(),
+        )]
+
+
+def _started_far_away(settings: ChallengeSettings, challenge: Challenge, attempt: ChallengeAttempt) -> bool:
+    """Whether the team's GPS does not show it was at the challenge when it started. It allows a bit
+    more than the page warns at, so a start without a warning is not flagged (game/claims.py)."""
+    if not challenge.has_location or not settings.start_distance_m:
+        return False
+    return attempt.distance_m is None or attempt.distance_m > settings.start_distance_m + SERVER_DISTANCE_SLACK_M
+
+
+def approve_start(game: Game, attempt_id, user) -> list[GameAction]:
+    """The helpdesk marks a start from its inbox as fine: the attempt goes on. Returns the events
+    (none when it had already left the inbox). Raises AttemptError."""
+    with transaction.atomic():
+        attempts = ChallengeAttempt.objects.select_for_update(of=("self",)).select_related("challenge") \
+            .filter(challenge__game=game, id=attempt_id)
+        if not attempts:
+            raise AttemptError("That start is not in this game's inbox.", 404)
+        return _checked(attempts, user, fine=True)
+
+
+def drop_start_checks(challenge: Challenge, team: Team, user) -> list[GameAction]:
+    """The team lost its award of the locked challenge: how it started no longer needs a check."""
+    return _checked(ChallengeAttempt.objects.select_for_update(of=("self",)).select_related("challenge")
+                    .filter(challenge=challenge, team=team), user, fine=False)
+
+
+def _checked(attempts, user, fine: bool) -> list[GameAction]:
+    """Take the (locked) attempts that still need a check out of the helpdesk inbox."""
+    events = []
+    for attempt in attempts:
+        if not attempt.needs_check:
+            continue
+        attempt.needs_check = False
+        attempt.save(update_fields=["needs_check"])
+        events.append(GameAction.objects.create(
+            game_id=attempt.challenge.game_id, user=user, event_type=START_CHECKED_EVENT,
+            visible_to_team_id=attempt.team_id,
+            event_content={"attempt": attempt.id, "challenge": attempt.challenge_id, "name": attempt.challenge.name,
+                           "team": attempt.team_id, "fine": fine},
+        ))
+    return events
 
 
 def give_up(game: Game, challenge_id, team: Team, user) -> list[GameAction]:
@@ -154,10 +223,11 @@ def stop(game: Game, challenge_id, user, reason: str = "") -> list[GameAction]:
 
 
 def end(challenge: Challenge, how: str, user, team: Team | None = None, reason: str = "",
-        except_team: Team | None = None) -> list[GameAction]:
+        except_team: Team | None = None, keep_check: bool = False) -> list[GameAction]:
     """End the attempt still going at the locked challenge: `team`'s only, or anyone's but
-    `except_team`'s. Returns its `challenge.attempt_end` event, or none when there was none."""
-    attempts = ChallengeAttempt.objects.select_for_update().filter(challenge=challenge, ended_at__isnull=True)
+    `except_team`'s. Returns its `challenge.attempt_end` event, or none when there was none. A start
+    the helpdesk had to check leaves its inbox (a `challenge.start_checked` too), unless `keep_check`."""
+    attempts = ChallengeAttempt.objects.select_for_update(of=("self",)).select_related("challenge").filter(challenge=challenge, ended_at__isnull=True)
     if team is not None:
         attempts = attempts.filter(team=team)
     if except_team is not None:
@@ -174,4 +244,6 @@ def end(challenge: Challenge, how: str, user, team: Team | None = None, reason: 
             event_content={"attempt": attempt.id, "challenge": challenge.id, "name": challenge.name,
                            "team": attempt.team_id, "end": how, "reason": reason},
         ))
+        if not keep_check:
+            events += _checked([attempt], user, fine=False)
     return events

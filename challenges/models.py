@@ -41,6 +41,12 @@ class ChallengeSettings(FeatureSettings):
                   "The team stops when it fails, and the helpdesk can stop it. It ends by itself once the "
                   "helpdesk handles the team's report or awards the challenge.",
     )
+    start_distance_m = models.PositiveIntegerField(
+        default=50, verbose_name="start distance (m)",
+        help_text="With one team at a time: how near a team's GPS must have been to a challenge with a location to "
+                  "start it without a check. A team further away is warned; if it starts anyway, the helpdesk "
+                  "gets it in its inbox to check. 0: never warn.",
+    )
     retry_failed = models.BooleanField(
         default=True, verbose_name="teams may retry a challenge they failed",
         help_text="Off: a team that gave up on a challenge cannot start or report it again. When the "
@@ -468,9 +474,12 @@ class ChallengeAttempt(models.Model):
     # Who started it; empty once the user is deleted.
     user = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     started_at = GameTimeField()
-    # How near the team's GPS came to the challenge when it started (for auto-approve); None without
-    # a position or a location.
+    # How near the team's GPS came to the challenge when it started (for auto-approve, and to check
+    # the start); None without a position or a location.
     distance_m = models.FloatField(null=True, blank=True)
+    # The team started it further away than `ChallengeSettings.start_distance_m`, and the helpdesk still
+    # has to check that: it is in the helpdesk inbox.
+    needs_check = models.BooleanField(default=False)
     ended_at = models.DateTimeField(null=True, blank=True)
     end = models.TextField(choices=End.choices, default=End.GOING, blank=True)
     # Why the helpdesk stopped it, for the team.
@@ -491,3 +500,8 @@ class ChallengeAttempt(models.Model):
         """The attempt as everyone's map shows it."""
         return {"id": self.id, "challenge": self.challenge_id, "team": self.team_id,
                 "at": self.started_at.isoformat()}
+
+    def check_dict(self) -> dict:
+        """A start the helpdesk has to check (`needs_check`), as its inbox shows it."""
+        return {**self.to_dict(), "name": self.challenge.name, "code": self.challenge.code,
+                "distance_m": round(self.distance_m) if self.distance_m is not None else None}
