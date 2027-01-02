@@ -6,6 +6,7 @@ from unittest import skipUnless
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.test import SimpleTestCase
 from django.utils import timezone
 
 from bounties.drops import execute_drop
@@ -201,3 +202,13 @@ class ReplayTests(TimelineTestBase):
         Team.objects.create(game=Game.objects.get(id=self.game.id), color="#0f0", name="Green")
         GameAction.objects.filter(game=self.game).update(created_at=timezone.now() - timedelta(days=2))
         self.assert_replays()
+
+
+@skipUnless(shutil.which("node"), "runs the page's own JavaScript, which needs Node")
+class TimelineKeysTests(SimpleTestCase):
+    """The arrow keys that move the timeline (static/js/timeline.js)."""
+
+    def test_arrow_keys(self):
+        done = subprocess.run(["node", str(settings.BASE_DIR / "static/js/tests/timeline-keys.js")],
+                              capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr or done.stdout)
