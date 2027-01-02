@@ -2,8 +2,8 @@
 
 Devs try out simulated games; this puts one back at the start so they can try
 again. A live game can be reset the same way until it has run (`can_reset`),
-e.g. to clear test claims before the day; after that only `force` (from a
-shell) resets it. It keeps the setup (settings, teams and their players,
+e.g. to clear test claims before the day; after that only `force` resets it:
+from a shell, or two days after an organiser asks for it (game/wipes.py). It keeps the setup (settings, teams and their players,
 helpdesk, bounty drops, challenges) and wipes everything that happened:
 
 - every claim and helpdesk inbox item,
@@ -32,6 +32,7 @@ from game.models import (
     ClaimFlag,
     Game,
     GameAction,
+    GameWipe,
     LocationFix,
     MemberLocation,
     PlannedMove,
@@ -81,7 +82,7 @@ def reset_game(game: Game, user=None, *, force: bool = False) -> None:
         game = Game.objects.select_for_update(no_key=True).get(id=game.id)
         if not force and not can_reset(game):
             raise CannotReset("This live game has already run, so it cannot be reset.")
-        _lock_play(game)
+        lock_play(game)
         Claim.objects.filter(game=game).delete()
         ClaimFlag.objects.filter(game=game).delete()
         TeamPosition.objects.filter(game=game).delete()
@@ -96,15 +97,17 @@ def reset_game(game: Game, user=None, *, force: bool = False) -> None:
         Team.objects.filter(game=game).update(coins=0)
         Game.objects.filter(id=game.id).update(scores_revealed=False, scores_hidden=False,
                                                  clock_at=None, clock_since=None)
+        # A forced reset that was still waiting is done with this; it would wipe what is played from here on.
+        GameWipe.objects.filter(game=game, kind=GameWipe.Kind.RESET).delete()
         game.refresh_from_db()  # its clock starts over
         reset = GameAction.objects.create(game=game, user=user, event_type=RESET_EVENT, event_content={})
         for team in Team.objects.filter(game=game).order_by("id"):
             bank_change(reset, team, game.starting_balance, "start", allow_negative=True, limited=False)
 
 
-def _lock_play(game: Game) -> None:
+def lock_play(game: Game) -> None:
     """Wait for claims, unclaims and awards that are under way, and keep new ones
-    out until the reset is done.
+    out until the reset (or the deletion, game/wipes.py) is done.
 
     They lock a route point or a feature's row (a bounty, a challenge) first and their team after
     that, so the reset takes its locks in that order too. Otherwise it could

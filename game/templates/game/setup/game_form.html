@@ -47,6 +47,21 @@
         {% endif %}
     </div>
 
+    {% if wipe %}
+    <div role="alert" class="alert alert-warning flex flex-wrap justify-between">
+        <span>
+            <strong>{{ wipe.get_kind_display }}.</strong>
+            {% timezone game.zoneinfo %}On {{ wipe.due_at|date:"j M Y, H:i T" }}{% endtimezone %}
+            {% if wipe.kind == "delete" %}this game is deleted, with everything in it{% else %}everything that happened in this game is wiped; the setup stays{% endif %}{% if wipe.user %} (asked for by {{ wipe.user }}){% endif %}.
+            Until then it works as always.
+        </span>
+        <form method="post" action="{% url 'game.setup.cancel_wipe' game.id %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm">{% if wipe.kind == "delete" %}Keep this game{% else %}Cancel the reset{% endif %}</button>
+        </form>
+    </div>
+    {% endif %}
+
     {# One column of sections, each split off by a line. On wide screens a section's heading sits beside its settings. #}
     <form method="post" class="card bg-base-100 shadow" id="settings">
         {% csrf_token %}
@@ -173,6 +188,33 @@
     {% for section in feature_sections %}
         {% include section.template with section=section %}
     {% endfor %}
+
+    {# Live games only, and not at once: see game/wipes.py. #}
+    {% if not game.simulated and not wipe %}
+    <section class="card bg-base-100 shadow" id="wipe">
+        <div class="card-body gap-3">
+            <h2 class="card-title">{% if can_reset %}Delete{% else %}Force reset or delete{% endif %}</h2>
+            <p>
+                This happens {{ wipe_days }} days after you ask for it. Until then the game shows as
+                “Deleting”{% if not can_reset %} or “Resetting”{% endif %}, works as always, and you can still cancel.
+            </p>
+            <div class="flex flex-wrap gap-2">
+                {% if not can_reset %}
+                <form method="post" action="{% url 'game.setup.wipe' game.id 'reset' %}"
+                      onsubmit="return confirm('Reset this game in {{ wipe_days }} days? It has been played: every claim, position, dropped bounty, photo and event then goes, and every team is back at its starting coins. The setup stays.')">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-error">Force reset</button>
+                </form>
+                {% endif %}
+                <form method="post" action="{% url 'game.setup.wipe' game.id 'delete' %}"
+                      onsubmit="return confirm('Delete this game in {{ wipe_days }} days? Its setup, its teams and everything that happened in it then go.')">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-error">Delete game</button>
+                </form>
+            </div>
+        </div>
+    </section>
+    {% endif %}
     {% endif %}
 </div>
 {% include "game/setup/filter_script.html" %}
