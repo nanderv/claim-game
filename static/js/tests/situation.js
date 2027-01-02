@@ -1,5 +1,6 @@
 /*
- * Checks which place the situation card (static/js/situation.js) calls nearby.
+ * Checks which place the situation card (static/js/situation.js) calls nearby, and that it
+ * names the properties the game shows of it.
  * Exits with 1, and what is wrong, when one fails. Run by game/test_situation.py.
  */
 "use strict";
@@ -51,3 +52,29 @@ assert.deepStrictEqual([40, 54, 56, 52].map(close.at), ["a", "a", "b", "b"]);
 // One that gets too far away makes room at once for another that is in reach.
 const apart = cardAt(null, {routePoints: {a: 0, b: 990}});
 assert.deepStrictEqual([490, 501].map(apart.at), ["a", "b"]);
+
+// The default line names the properties the game shows of a route point, without a tap on it.
+const mapSource = fs.readFileSync(path.join(__dirname, "..", "map.js"), "utf8");
+const {MapView, textElement} = new Function(`${mapSource}\nreturn {MapView, textElement};`)();
+const page = {createElement: (tag) => ({tag, style: {}, children: [], addEventListener() {}, append(...nodes) { this.children.push(...nodes); }})};
+global.document = page;
+const note = (text) => textElement("p", text);
+const Card = new Function("distanceMeters", "textElement", "note", `${source}\nreturn SituationCard;`)(distanceMeters, textElement, note);
+
+/** The lines of text under the name on the default card, next to a route point with these properties. */
+function linesFor(properties, shownProperties) {
+    const map = Object.create(MapView.prototype);
+    Object.assign(map, {shownProperties, routePoints: new Map([[1, {data: {name: "A", latitude: 0, properties}}]]),
+        bounties: new Map(), challenges: new Map()});
+    const card = Object.create(Card.prototype);
+    Object.assign(card, {map, nearby: null, hint: null, element: {replaceChildren(...nodes) { this.nodes = nodes; }}});
+    card.layer = {myTeam: 1, positions: new Map([[1, {latitude: 0}]]), claimRules: {max_distance_m: 50},
+        rewardChoices: new Map(), pending: new Set(), playerActionsFor: () => null};
+    card.renderDefault();
+    return card.element.nodes.slice(1).map((node) => node.textContent);
+}
+
+const properties = {"Bus lines": ["15", "7"], museum: true, platforms: 4, closed: false};
+assert.deepStrictEqual(linesFor(properties, ["Bus lines", "museum", "closed"]), ["Bus lines: 15, 7 · museum"]);
+assert.deepStrictEqual(linesFor(properties, []), [], "only what the game shows");
+assert.deepStrictEqual(linesFor({}, ["museum"]), [], "a route point without it");

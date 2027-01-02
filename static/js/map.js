@@ -573,6 +573,11 @@ class MapView {
         return [...ids];
     }
 
+    /** The properties of a route point that this map or game shows, each as its text (propertyText). */
+    propertyTexts(data) {
+        return this.shownProperties.map((name) => propertyText(name, data.properties?.[name])).filter(Boolean);
+    }
+
     updatePopup(id) {
         const {data, marker, actions} = this.routePoints.get(id);
         const popup = document.createElement("div");
@@ -585,10 +590,7 @@ class MapView {
         if (this.showLines && lineNames) {
             popup.append(textElement("p", `Lines: ${lineNames}`));
         }
-        for (const name of this.shownProperties) {
-            const text = propertyText(name, data.properties?.[name]);
-            if (text) popup.append(textElement("p", text));
-        }
+        for (const text of this.propertyTexts(data)) popup.append(textElement("p", text));
         const neighbours = this.showNeighbours ? this.neighbourIds(data) : [];
         if (neighbours.length > 0) {
             const list = textElement("p", "Neighbours: ");
@@ -1060,8 +1062,8 @@ function countdownText(seconds) {
 }
 
 /**
- * A route point's property as its popup shows it: "museum" when it is true, else "platforms: 4" or
- * "Bus lines: 15, 7". Null when there is nothing to show: no value, false, or nested data.
+ * A route point's property as its popup and the situation card show it: "museum" when it is true, else
+ * "platforms: 4" or "Bus lines: 15, 7". Null when there is nothing to show: no value, false, or nested data.
  */
 function propertyText(name, value) {
     if (value === true) return name;
