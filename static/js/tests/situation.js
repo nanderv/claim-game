@@ -67,7 +67,7 @@ function linesFor(properties, shownProperties) {
     Object.assign(map, {shownProperties, routePoints: new Map([[1, {data: {name: "A", latitude: 0, properties}}]]),
         bounties: new Map(), challenges: new Map()});
     const card = Object.create(Card.prototype);
-    Object.assign(card, {map, nearby: null, hint: null, element: {replaceChildren(...nodes) { this.nodes = nodes; }}});
+    Object.assign(card, {map, nearby: null, element: {replaceChildren(...nodes) { this.nodes = nodes; }}});
     card.layer = {myTeam: 1, positions: new Map([[1, {latitude: 0}]]), claimRules: {max_distance_m: 50},
         rewardChoices: new Map(), pending: new Set(), playerActionsFor: () => null};
     card.renderDefault();

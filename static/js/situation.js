@@ -13,6 +13,7 @@
  *   A route point more than FAR_FACTOR times the claim distance away is not nearby: then it says so.
  * - The helpdesk has no position: it gets a hint to tap a place, then that place's helpdesk
  *   actions (claim or unclaim for a team, award a bounty or challenge).
+ * - While the timeline looks back (timeline.js) there is no default: the card hides until a tap.
  *
  * The default line follows the game (GameLayer.onChange, through MapTools: "game:changed") and,
  * without a team position, the middle of the map.
@@ -35,7 +36,7 @@ class SituationCard {
         this.selected = null; // {kind, id} the card shows, or null for the default
         this.content = null;
         this.nearby = null; // {kind, id} the default line showed last
-        this.hint = null; // shown in place of the default line, e.g. while the timeline looks back
+        this.lookingBack = false; // the timeline shows the past: no default line, as it is about now
         this.element = document.createElement("div");
         this.element.className = "card bg-base-100 shadow-lg p-3 text-sm w-[26rem] max-w-[calc(100vw-1.25rem)]"
             + " max-h-[45dvh] overflow-y-auto max-sm:ml-[max(0.625rem,calc((100vw-26rem)/2))]!";
@@ -54,6 +55,12 @@ class SituationCard {
     /** Start the default line once the game's state is in (game.js). */
     attach(layer) {
         this.layer = layer;
+        this.render();
+    }
+
+    /** While the timeline looks back, the card only shows for a place someone tapped. */
+    setLookingBack(lookingBack) {
+        this.lookingBack = lookingBack;
         this.render();
     }
 
@@ -80,6 +87,7 @@ class SituationCard {
         }
         this.map.setSelected(this.selected); // ringed on the map while the card shows it
         this.element.style.minHeight = this.position() ? TEAM_CARD_MIN_HEIGHT : "";
+        this.element.style.display = this.lookingBack && !this.selected ? "none" : "";
         if (this.selected) this.renderSelected();
         else this.renderDefault();
     }
@@ -105,10 +113,6 @@ class SituationCard {
     renderDefault() {
         if (!this.layer) {
             this.element.replaceChildren(note("Loading the game…"));
-            return;
-        }
-        if (this.hint) {
-            this.element.replaceChildren(note(this.hint));
             return;
         }
         if (this.layer.isHelpdesk) {

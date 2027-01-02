@@ -1,6 +1,7 @@
 /*
  * Timeline lets the helpdesk look back at the game (game_view.html): a bar under the map with a
- * slider over everything that happened, buttons to step through it, and play. It is hidden until
+ * slider over everything that happened, buttons to step through it, and play. The left and right
+ * arrow keys work it too (TimelineKeys). It is hidden until
  * the helpdesk opens it, with the Timeline button or with "Review" on an inbox item, and only
  * then loads the game's events (game/timeline.py).
  *
@@ -29,6 +30,10 @@ const LEAD_IN_MS = 60 * 1000; // the slider starts this long before the first ev
 const REVIEW_AHEAD_MS = 5 * 60 * 1000; // how far ahead a review shows the team's trail
 const PLAY_TICK_MS = 100;
 const PLAY_SPEEDS = [10, 60, 300]; // seconds of the game per second
+const KEY_STEP_SECONDS = 1; // what a tap on an arrow key moves
+const KEY_HOLD_MS = 300; // a key down for longer than this is held, and keeps moving ...
+const KEY_HOLD_SPEEDS = [10, 30]; // ... from the first to the second of these, in seconds of the game per second ...
+const KEY_SPEED_UP_MS = 5000; // ... over this long
 const TIMELINE_CLOCK_MS = 10 * 1000; // how often the slider's end moves on to now
 const REVIEW_COLOR = "#d97706"; // amber: the trail of a team that is gone
 
@@ -329,6 +334,61 @@ class PastLayer extends GameLayer {
     }
 }
 
+/**
+ * The left and right arrow keys, while the timeline is open: a tap moves one second, holding the
+ * key keeps moving, faster after a while. It listens before the page does, as the map would pan
+ * and the slider would jump by its own step.
+ */
+class TimelineKeys {
+    constructor(timeline) {
+        this.timeline = timeline;
+        this.held = null; // the key that is moving the timeline
+        this.timer = null;
+        document.addEventListener("keydown", (e) => this.down(e), true);
+        document.addEventListener("keyup", (e) => e.key === this.held && this.stop(), true);
+        window.addEventListener("blur", () => this.stop()); // the key may come up in another window
+    }
+
+    down(event) {
+        const direction = {ArrowLeft: -1, ArrowRight: 1}[event.key];
+        if (!direction || !this.timeline.isOpen || this.isForOther(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return; // the hold has a pace of its own
+        this.timeline.stepTime(direction * KEY_STEP_SECONDS); // also stops playing, and a hold of the other key
+        if (!this.timeline.past) return; // at now: no further to go
+        this.held = event.key;
+        this.timer = setTimeout(() => this.hold(direction), KEY_HOLD_MS);
+    }
+
+    /** Whether the key means something else here: a browser shortcut, or moving within a field or a dialog. */
+    isForOther(event) {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return true;
+        if (document.querySelector("dialog[open]")) return true;
+        if (event.target === this.timeline.slider) return false;
+        return Boolean(event.target.closest?.(
+            "input:not([type=checkbox]), select, textarea, [contenteditable], [role=slider]"));
+    }
+
+    hold(direction) {
+        const began = performance.now();
+        let last = began;
+        const [slow, fast] = KEY_HOLD_SPEEDS;
+        this.timer = setInterval(() => {
+            const now = performance.now();
+            const speed = slow + (fast - slow) * Math.min(1, (now - began) / KEY_SPEED_UP_MS);
+            this.timeline.moveAlong(direction * speed * (now - last));
+            last = now;
+        }, PLAY_TICK_MS);
+    }
+
+    stop() {
+        clearTimeout(this.timer); // clears an interval as well
+        this.timer = null;
+        this.held = null;
+    }
+}
+
 class Timeline {
     constructor(layer, {eventLog, card, tools}) {
         this.layer = layer;
@@ -347,6 +407,7 @@ class Timeline {
         this.playTimer = null;
         this.frame = null;
         this.build();
+        this.keys = new TimelineKeys(this);
 
         for (const toggle of this.toggles) {
             toggle.addEventListener("click", () => (this.isOpen ? this.close() : this.open()));
@@ -407,6 +468,7 @@ class Timeline {
         this.slider.min = 0;
         this.slider.className = "range range-xs w-full";
         this.slider.setAttribute("aria-label", "Moment in the game");
+        this.slider.title = "Left and right arrow keys: tap to move a second, hold to keep moving";
         this.slider.addEventListener("input", () => {
             this.pause();
             const position = Number(this.slider.value);
@@ -580,7 +642,7 @@ class Timeline {
                 this.goLive();
                 this.map.showPlace(...args);
             });
-            this.card.hint = "You are looking back: tap a place to see how it stood then.";
+            this.card.setLookingBack(true);
         }
         this.past.trailShownSeconds = this.layer.trailShownSeconds; // as picked in the map settings
         this.past.seek(this.history.events, count ?? this.history.countAt(moment), moment);
@@ -612,7 +674,7 @@ class Timeline {
             this.past = null;
             this.layer.map = this.map;
             syncPlaces(this.map, data(bounties), data(challenges));
-            this.card.hint = null;
+            this.card.setLookingBack(false);
             this.layer.renderAll();
             this.tools.showScoresOf(this.layer);
         }
@@ -660,16 +722,24 @@ class Timeline {
     }
 
     play() {
+        this.keys.stop();
         if (!this.past) this.goTo(this.start); // at the end: from the start
         this.playTimer = setInterval(() => {
-            const on = this.axis.toAxis(this.time) + Number(this.speed.value) * PLAY_TICK_MS;
-            if (on >= this.axis.length) this.goLive();
-            else this.goTo(this.axis.toTime(on));
+            this.moveAlong(Number(this.speed.value) * PLAY_TICK_MS);
         }, PLAY_TICK_MS);
         this.renderBar();
     }
 
+    /** Move by `ms` on the slider, so that quiet stretches pass quickly. Negative goes back. */
+    moveAlong(ms) {
+        const to = this.axis.toAxis(this.time) + ms;
+        if (to >= this.axis.length) this.goLive();
+        else this.goTo(this.axis.toTime(Math.max(0, to)));
+    }
+
+    /** Stop moving by itself: playing, or an arrow key that is held. */
     pause() {
+        this.keys.stop();
         if (!this.playTimer) return;
         clearInterval(this.playTimer);
         this.playTimer = null;
